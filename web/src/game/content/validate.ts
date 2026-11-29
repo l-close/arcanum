@@ -19,6 +19,7 @@ import {
   ITEMS,
   LOCATIONS,
   MEAL_WINDOWS,
+  NATURE_TREE,
   NPCS,
   RECIPES,
   REPUTATION_BANDS,
@@ -639,6 +640,28 @@ export function validateContent(): ContentIssue[] {
   for (const id of changmingIds) {
     if (!reachable.has(id)) {
       error('changming', `${id}: 从入口不可达`)
+    }
+  }
+
+  const treeIds = new Set(NATURE_TREE.map((node) => node.id))
+  if (treeIds.size !== NATURE_TREE.length) {
+    error('skillTree', '节点 id 重复')
+  }
+  for (const node of NATURE_TREE) {
+    if (!node.name) error('skillTree', `${node.id}: 缺少名称`)
+    if (node.minTier < 0 || node.minTier > 4) {
+      error('skillTree', `${node.id}: minTier 越界`)
+    }
+    if (node.cost < 0) {
+      error('skillTree', `${node.id}: cost 为负`)
+    }
+    for (const req of node.reqs) {
+      if (!treeIds.has(req)) {
+        error('skillTree', `${node.id}: 前置 ${req} 不存在`)
+      }
+    }
+    if (node.spellId && !SPELLS[node.spellId]) {
+      error('skillTree', `${node.id}: 法术 ${node.spellId} 不存在`)
     }
   }
 

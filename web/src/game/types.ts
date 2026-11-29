@@ -155,6 +155,10 @@ export type GameData = {
   hp: number
   spells: string[]
   skills: Record<SkillKey, Skill>
+  /** 已学会的技能树节点，按系分组。当前只有自然系。 */
+  skillTrees: Record<string, string[]>
+  /** 单个法术的精通等级与经验（试行占位，不加效果）。 */
+  spellMastery: Record<string, { level: number; exp: number }>
   affinity: Record<string, number>
   familiarity: Record<string, number>
   flags: Record<string, boolean>
@@ -244,7 +248,9 @@ export type BattleState = {
   submenu: BattleSubmenu
   result: string
   usedSkills: SkillKey[]
-  enemyBurn?: { stacks: number; ticksLeft: number } | null
+  enemyBurn?: { stacks: number } | null
+  /** 燃刃附魔：只对施法时的那把冷兵器生效。 */
+  weaponEnchant?: { spellId: string; weaponId: string; ticksLeft: number } | null
   /** 玩家身上的持续状态，只在战斗内存在。 */
   playerPoison?: { stacks: number; ticksLeft: number } | null
   playerBleed?: { stacks: number } | null

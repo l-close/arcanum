@@ -60,7 +60,7 @@ export const RUNES: RuneDef[] = [
     price: 45,
     slots: ['mainHand'],
     effect: 'burn',
-    desc: '近战攻击有 40% 概率施加烧伤。烧伤最多 3 层，每层每秒造成 2 点火焰伤害，持续 4 秒，无视防御。',
+    desc: '近战攻击有 80% 概率施加 1 层烧伤。',
     excludeMedium: true,
   },
 ]

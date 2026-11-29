@@ -143,6 +143,7 @@ import {
   SKILL_LABEL,
   SOCIAL_MINUTES,
   SPELLS,
+  BURN_MAX_STACKS,
   FIREBALL_READING_EXP,
   SLIME_GEL_DROP_CHANCE,
   WOLF_HIDE_DROP_CHANCE,
@@ -321,6 +322,7 @@ import {
   prepExp,
 } from './changming'
 import type { ChangmingEffects } from './changming'
+import { NATURE_TREE, natureTreeNode } from './content/skillTree'
 
 function makeSkills(): Record<SkillKey, Skill> {
   return {
@@ -334,6 +336,79 @@ function makeSkills(): Record<SkillKey, Skill> {
     cultivation: { tier: 0, exp: 0 },
     alchemy: { tier: 0, exp: 0 },
   }
+}
+
+const NATURE_TREE_ID = 'nature'
+export const SPELL_MASTERY_REQ = [10, 30, 60]
+
+export function natureTreeLearned(data: GameData): string[] {
+  const learned = data.skillTrees?.[NATURE_TREE_ID] ?? []
+  return learned.includes('sense') ? learned : ['sense', ...learned]
+}
+
+export function natureInsightEarned(data: GameData): number {
+  const coursePoint = (data.courseMastery['y1_nature'] ?? 0) >= 100 ? 1 : 0
+  return Math.max(0, data.skills.nature.tier) + coursePoint
+}
+
+export function natureInsightSpent(data: GameData): number {
+  return natureTreeLearned(data).reduce(
+    (sum, id) => sum + (natureTreeNode(id)?.cost ?? 0),
+    0,
+  )
+}
+
+export function natureInsightLeft(data: GameData): number {
+  return Math.max(0, natureInsightEarned(data) - natureInsightSpent(data))
+}
+
+export function hasNatureNode(data: GameData, id: string): boolean {
+  return natureTreeLearned(data).includes(id)
+}
+
+export function natureNodeState(
+  data: GameData,
+  node: (typeof NATURE_TREE)[number],
+): 'learned' | 'available' | 'locked' {
+  if (hasNatureNode(data, node.id)) return 'learned'
+  const reqsOk = node.reqs.every((id) => hasNatureNode(data, id))
+  const tierOk = data.skills.nature.tier >= node.minTier
+  return reqsOk && tierOk ? 'available' : 'locked'
+}
+
+/** 法术稳定后的实际魔力消耗。 */
+export function spellManaCost(data: GameData, spell: { mana: number }): number {
+  return Math.max(1, spell.mana - (hasNatureNode(data, 'stable') ? 1 : 0))
+}
+
+/** 技能树提供的法术伤害加成。 */
+export function treeSpellBonus(data: GameData, spell: { element: string }): number {
+  if (spell.element !== '火') return 0
+  let bonus = 0
+  if (hasNatureNode(data, 'fireUnderstanding')) bonus += 1
+  if (hasNatureNode(data, 'fireAffinity')) bonus += 2
+  return bonus
+}
+
+export function addSpellMastery(data: GameData, spellId: string, amount: number): void {
+  const current = data.spellMastery[spellId] ?? { level: 0, exp: 0 }
+  if (current.level >= 3) {
+    current.exp += amount
+    data.spellMastery[spellId] = current
+    return
+  }
+  current.exp += amount
+  while (current.level < 3 && current.exp >= SPELL_MASTERY_REQ[current.level]) {
+    current.exp -= SPELL_MASTERY_REQ[current.level]
+    current.level += 1
+  }
+  data.spellMastery[spellId] = current
+}
+
+function applyBurn(battle: BattleState, amount: number): number {
+  const stacks = Math.min(BURN_MAX_STACKS, (battle.enemyBurn?.stacks ?? 0) + amount)
+  battle.enemyBurn = { stacks }
+  return stacks
 }
 
 export function freshData(): GameData {
@@ -350,6 +425,8 @@ export function freshData(): GameData {
     hp: 60,
     spells: [],
     skills: makeSkills(),
+    skillTrees: { nature: ['sense'] },
+    spellMastery: {},
     affinity: {},
     familiarity: {},
     flags: {},
@@ -533,6 +610,13 @@ export function normalizeData(raw: GameData): GameData {
     mood: raw.mood ?? (legacyStress !== undefined ? 100 - legacyStress : 80),
     hp: clamp(raw.hp ?? hpMax, 0, hpMax),
     spells: raw.spells ?? [],
+    skillTrees: {
+      ...(raw.skillTrees ?? {}),
+      nature: raw.skillTrees?.nature?.includes('sense')
+        ? raw.skillTrees.nature
+        : ['sense', ...(raw.skillTrees?.nature ?? [])],
+    },
+    spellMastery: raw.spellMastery ?? {},
     affinity: raw.affinity ?? {},
     familiarity: raw.familiarity ?? {},
     birthday: { celebratedYear: raw.birthday?.celebratedYear ?? 0 },
@@ -1372,7 +1456,7 @@ function applyChangmingEffects(d: GameData, e?: ChangmingEffects): void {
   }
 }
 
-type Modal = 'sleep' | 'study' | 'practice' | 'battleSelect' | 'wait' | 'save' | 'export' | 'import' | 'log' | 'debug' | 'inventory' | 'shop' | 'drinks' | 'relations' | 'stats' | 'eventPicker' | 'plazaNotices' | 'bookshelf' | 'reading' | 'exam' | 'examHandoff' | 'examOpen' | 'westBoard' | 'westRecord' | 'academyBoard' | 'guildBoard' | 'brew' | 'workshop' | 'engrave' | 'starChart' | 'calendar' | 'commissions' | 'bestiary' | 'changmingConfirm' | 'garden' | 'cook' | null
+type Modal = 'sleep' | 'study' | 'practice' | 'battleSelect' | 'wait' | 'save' | 'export' | 'import' | 'log' | 'debug' | 'inventory' | 'shop' | 'drinks' | 'relations' | 'stats' | 'eventPicker' | 'plazaNotices' | 'bookshelf' | 'reading' | 'exam' | 'examHandoff' | 'examOpen' | 'westBoard' | 'westRecord' | 'academyBoard' | 'guildBoard' | 'brew' | 'workshop' | 'engrave' | 'starChart' | 'calendar' | 'commissions' | 'skillTree' | 'bestiary' | 'changmingConfirm' | 'garden' | 'cook' | null
 
 type TitlePanel = 'saves' | 'export' | 'import' | null
 
@@ -1417,6 +1501,7 @@ type Store = {
   continueGame: () => boolean
   toggleSidebar: () => void
   setModal: (m: Modal) => void
+  learnTreeNode: (id: string) => void
   setTitlePanel: (p: TitlePanel) => void
   clearNotice: () => void
   clearMessage: () => void
@@ -1856,6 +1941,35 @@ export const useGame = create<Store>((set, get) => {
     },
     toggleSidebar: () => set({ sidebarOpen: !get().sidebarOpen }),
     setModal: (modal) => set({ modal }),
+    learnTreeNode: (id) => {
+      const { data } = get()
+      const node = natureTreeNode(id)
+      if (!node) return
+      if (hasNatureNode(data, id)) return
+      const missing = node.reqs.find((req) => !hasNatureNode(data, req))
+      if (missing) {
+        set({ message: `先点出${natureTreeNode(missing)?.name ?? '前置节点'}。` })
+        return
+      }
+      if (data.skills.nature.tier < node.minTier) {
+        set({ message: `需要自然系 ${node.minTier} 级。` })
+        return
+      }
+      const left = natureInsightLeft(data)
+      if (left < node.cost) {
+        set({ message: `理解点不足，还差 ${node.cost - left} 点。` })
+        return
+      }
+      const next = structuredClone(data)
+      next.skillTrees = {
+        ...next.skillTrees,
+        nature: [...natureTreeLearned(next), id],
+      }
+      if (node.spellId && !next.spells.includes(node.spellId)) {
+        next.spells.push(node.spellId)
+      }
+      set({ data: next, message: `你掌握了${node.name}。` })
+    },
     setTitlePanel: (titlePanel) => set({ titlePanel }),
     clearNotice: () => {
       const next = structuredClone(get().data)
@@ -2378,9 +2492,10 @@ export const useGame = create<Store>((set, get) => {
       }
       if (enemy.speed > 0) b.enemyGauge = Math.min(100, b.enemyGauge + enemy.speed)
 
-      if (b.enemyBurn && b.enemyBurn.ticksLeft > 0) {
+      if (b.enemyBurn && b.enemyBurn.stacks > 0) {
         if (b.elapsedTicks % 10 === 0) {
-          const burnDmg = b.enemyBurn.stacks * 2
+          const bonus = hasNatureNode(nextData, 'combustion') ? b.enemyBurn.stacks : 0
+          const burnDmg = b.enemyBurn.stacks + bonus
           b.enemyHp = Math.max(0, b.enemyHp - burnDmg)
           battleLog(b, `烧伤造成 ${burnDmg} 点伤害。 -${burnDmg}`)
           const burnOutcome = checkEnemyDefeat(b)
@@ -2388,9 +2503,17 @@ export const useGame = create<Store>((set, get) => {
             set({ battle: b, data: nextData })
             return
           }
+          b.enemyBurn.stacks = Math.floor((b.enemyBurn.stacks * 2) / 3)
+          if (b.enemyBurn.stacks <= 0) b.enemyBurn = null
         }
-        b.enemyBurn.ticksLeft -= 1
-        if (b.enemyBurn.ticksLeft <= 0) b.enemyBurn = null
+      }
+
+      if (b.weaponEnchant) {
+        b.weaponEnchant.ticksLeft -= 1
+        if (b.weaponEnchant.ticksLeft <= 0) {
+          b.weaponEnchant = null
+          battleLog(b, '燃刃失效。')
+        }
       }
 
       if (tickPlayerPoison(b)) {
@@ -2417,7 +2540,7 @@ export const useGame = create<Store>((set, get) => {
             nextData.mana = clamp(nextData.mana - delta, 0, 100)
             b.casting.manaDrained += delta
           }
-          if (b.casting.progress >= 100) castReady = true
+          if (b.casting.progress >= 99.999) castReady = true
         }
       }
 
@@ -2430,35 +2553,61 @@ export const useGame = create<Store>((set, get) => {
       if (castReady && b.casting) {
         const spell = SPELLS[b.casting.spellId]
         if (spell) {
-          if (b.casting.manaDrained < spell.mana) {
+          const cost = spellManaCost(nextData, spell)
+          if (b.casting.manaDrained < cost) {
             if (nextData === data) nextData = structuredClone(data)
-            nextData.mana = clamp(nextData.mana - (spell.mana - b.casting.manaDrained), 0, 100)
-            b.casting.manaDrained = spell.mana
+            nextData.mana = clamp(nextData.mana - (cost - b.casting.manaDrained), 0, 100)
+            b.casting.manaDrained = cost
           }
-          const [min, max] = spellDamageRange(
-            spell,
-            nextData.skills.nature.tier,
-            enemy.resist,
-            gearStat(nextData, 'spellPower') +
-              (anySlotHasRune(nextData, ['mainHand', 'accessory'], 'spell') ? 1 : 0),
-          )
-          const dmg = randInt(min, max)
-          b.enemyHp = Math.max(0, b.enemyHp - dmg)
+          if (nextData === data) nextData = structuredClone(data)
+          addSpellMastery(nextData, spell.id, 1)
           if (!b.usedSkills.includes('nature')) b.usedSkills = [...b.usedSkills, 'nature']
-          b.actions += 1
-          b.playerGauge = 0
-          b.casting = null
-          battleLog(b, `你念出咒语，${spell.name}在${enemy.name}身上炸开。 -${dmg}（法术）`)
-          const spellOutcome = checkEnemyDefeat(b)
-          if (spellOutcome === 'victory') {
-            set({ battle: b, data: nextData })
-            return
+
+          if (spell.enchant) {
+            const mainHand = nextData.equipment.mainHand
+            const weapon = mainHand ? ITEMS[mainHand] : null
+            if (weapon && !weapon.medium) {
+              b.weaponEnchant = { spellId: spell.id, weaponId: mainHand ?? '', ticksLeft: 200 }
+              battleLog(b, `你为${weapon.name}附上${spell.name}。`)
+            }
+            b.actions += 1
+            b.playerGauge = 0
+            b.casting = null
+            if (settlePlayerAfterAction(b, maxHp(nextData.skills.physique.tier))) {
+              set({ battle: b, data: nextData })
+              return
+            }
+            b.phase = 'filling'
+          } else {
+            const [min, max] = spellDamageRange(
+              spell,
+              nextData.skills.nature.tier,
+              enemy.resist,
+              gearStat(nextData, 'spellPower') +
+                (anySlotHasRune(nextData, ['mainHand', 'accessory'], 'spell') ? 1 : 0) +
+                treeSpellBonus(nextData, spell),
+            )
+            const dmg = randInt(min, max)
+            b.enemyHp = Math.max(0, b.enemyHp - dmg)
+            b.actions += 1
+            b.playerGauge = 0
+            b.casting = null
+            battleLog(b, `你念出咒语，${spell.name}在${enemy.name}身上炸开。 -${dmg}（法术）`)
+            const spellOutcome = checkEnemyDefeat(b)
+            if (spellOutcome === 'victory') {
+              set({ battle: b, data: nextData })
+              return
+            }
+            if (spell.element === '火' && hasNatureNode(nextData, 'burnPrinciple')) {
+              const stacks = applyBurn(b, 2)
+              battleLog(b, `灼烧原理生效：${enemy.name}烧伤 ${stacks} 层。`)
+            }
+            if (settlePlayerAfterAction(b, maxHp(nextData.skills.physique.tier))) {
+              set({ battle: b, data: nextData })
+              return
+            }
+            b.phase = 'filling'
           }
-          if (settlePlayerAfterAction(b, maxHp(nextData.skills.physique.tier))) {
-            set({ battle: b, data: nextData })
-            return
-          }
-          b.phase = 'filling'
         }
       }
 
@@ -2545,16 +2694,22 @@ export const useGame = create<Store>((set, get) => {
         return
       }
       if (outcome === 'alive') {
+        const coldWeapon = kind === 'sword' && !!weapon && !weapon.medium
         if (
-          kind === 'sword' &&
-          weapon &&
-          !weapon.medium &&
+          coldWeapon &&
           slotHasRune(data, 'mainHand', 'burn') &&
-          Math.random() < 0.4
+          Math.random() < 0.8
         ) {
-          const stacks = Math.min(3, (b.enemyBurn?.stacks ?? 0) + 1)
-          b.enemyBurn = { stacks, ticksLeft: 40 }
+          const stacks = applyBurn(b, 1)
           battleLog(b, `灼燃生效：${enemy.name}烧伤 ${stacks} 层。`)
+        }
+        if (
+          coldWeapon &&
+          b.weaponEnchant &&
+          b.weaponEnchant.weaponId === mainHand
+        ) {
+          const stacks = applyBurn(b, 1)
+          battleLog(b, `燃刃生效：${enemy.name}烧伤 ${stacks} 层。`)
         }
       }
       if (settlePlayerAfterAction(b, maxHp(next.skills.physique.tier))) {
@@ -2574,11 +2729,19 @@ export const useGame = create<Store>((set, get) => {
         set({ message: '你还没有学会这个法术。' })
         return
       }
-      if (!ITEMS[data.equipment.mainHand ?? '']?.medium) {
+      const mainHand = data.equipment.mainHand
+      const weapon = mainHand ? ITEMS[mainHand] : null
+      if (spell.enchant) {
+        if (!weapon || weapon.medium) {
+          set({ message: '需要装备冷兵器。' })
+          return
+        }
+      } else if (!weapon?.medium) {
         set({ message: '需要主手装备施法媒介。' })
         return
       }
-      if (data.mana < spell.mana) {
+      const cost = spellManaCost(data, spell)
+      if (data.mana < cost) {
         set({ message: '魔力不足。' })
         return
       }

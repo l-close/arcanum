@@ -82,6 +82,10 @@ export type SpellDef = {
   tierScale: number
   variance: number
   castTicks: number
+  /** 附魔类法术：不造成直接伤害，改为施加战斗内增益。 */
+  enchant?: boolean
+  /** 技能树中解锁或关联此法术的节点 id。 */
+  treeNode?: string
 }
 
 export const SPELLS: Record<string, SpellDef> = {
@@ -95,8 +99,29 @@ export const SPELLS: Record<string, SpellDef> = {
     tierScale: 4,
     variance: 3,
     castTicks: 10,
+    treeNode: 'sense',
+  },
+  flame_blade: {
+    id: 'flame_blade',
+    name: '燃刃',
+    element: '火',
+    desc: '为当前冷兵器附魔，命中时施加燃烧。',
+    mana: 12,
+    baseDamage: 0,
+    tierScale: 0,
+    variance: 0,
+    castTicks: 12,
+    enchant: true,
+    treeNode: 'burnPrinciple',
   },
 }
+
+/** 燃烧上限。 */
+export const BURN_MAX_STACKS = 10
+
+/** 燃烧状态说明。战斗 UI 的「烧伤 ×N」用 title 显示这段。 */
+export const BURN_STATUS_DESC =
+  '每秒造成等同层数的伤害，然后减少三分之一（向下取整）；最多 10 层，无视防御。'
 
 export const FIREBALL_READING_EXP = 60
 

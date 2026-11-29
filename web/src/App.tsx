@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useGame } from './game/store'
+import {
+  natureInsightEarned,
+  natureInsightLeft,
+  natureInsightSpent,
+  natureNodeState,
+  natureTreeLearned,
+  SPELL_MASTERY_REQ,
+  spellManaCost,
+  treeSpellBonus,
+  useGame,
+} from './game/store'
 import type { ContentIssue } from './game/content/validate'
 import {
   BELL_TOWER_MINUTES,
@@ -101,6 +111,9 @@ import {
   SLEEP_MIN_MINUTES,
   SLEEP_MIN_RECOVERY_MINUTES,
   SPELLS,
+  BURN_STATUS_DESC,
+  NATURE_TREE,
+  natureTreeNode,
   TAVERN_DRINK_END,
   TAVERN_OPEN_END,
   TAVERN_OPEN_START,
@@ -668,6 +681,7 @@ function GameScreen() {
       {modal === 'inventory' && <InventoryModal />}
       {modal === 'relations' && <RelationsModal />}
       {modal === 'stats' && <StatsModal />}
+      {modal === 'skillTree' && <SkillTreeModal />}
       {modal === 'eventPicker' && <EventPickerModal />}
       {modal === 'plazaNotices' && <PlazaNoticesModal />}
       {modal === 'bookshelf' && <BookshelfModal />}
@@ -767,9 +781,6 @@ function BattleView() {
   const hasOtherWeapon = battleWeapons.some(([id]) => id !== mainHand)
   const swordEquipped = weapon?.weapon === 'sword'
   const hasMedium = !!weapon?.medium
-  const fireball = SPELLS.fireball
-  const knownFireball = data.spells.includes('fireball')
-  const canCast = knownFireball && hasMedium && data.mana >= fireball.mana
   const gearSum = (key: 'spellPower' | 'melee') =>
     Object.values(data.equipment).reduce(
       (sum, id) => sum + (id ? ITEMS[id]?.[key] ?? 0 : 0),
@@ -779,13 +790,24 @@ function BattleView() {
     const id = data.equipment[slot]
     return !!id && (data.engravings[id] ?? []).includes(rune)
   }
-  const fireballRange = spellDamageRange(
-    fireball,
-    data.skills.nature.tier,
-    enemy.resist,
-    gearSum('spellPower') +
-      (runeOn('mainHand', 'spell') || runeOn('accessory', 'spell') ? 1 : 0),
-  )
+  const battleSpells = data.spells
+    .map((id) => SPELLS[id])
+    .filter((spell): spell is NonNullable<typeof spell> => !!spell)
+  const spellWeaponOk = (spell: NonNullable<(typeof battleSpells)[number]>) =>
+    spell.enchant ? !!weapon && !weapon.medium : hasMedium
+  const spellCanCast = (spell: NonNullable<(typeof battleSpells)[number]>) =>
+    spellWeaponOk(spell) && data.mana >= spellManaCost(data, spell)
+  const spellRange = (spell: NonNullable<(typeof battleSpells)[number]>) =>
+    spell.enchant
+      ? null
+      : spellDamageRange(
+          spell,
+          data.skills.nature.tier,
+          enemy.resist,
+          gearSum('spellPower') +
+            (runeOn('mainHand', 'spell') || runeOn('accessory', 'spell') ? 1 : 0) +
+            treeSpellBonus(data, spell),
+        )
   const brawlRange = attackDamageRange(
     'brawl',
     data.skills.brawl.tier,
@@ -816,13 +838,12 @@ function BattleView() {
     )
   })
   const rangeText = (range: [number, number]) => `${range[0]}–${range[1]}`
-  const castReason = !knownFireball
-    ? '尚未学会火球术'
-    : !hasMedium
-      ? '需要主手媒介'
-      : data.mana < fireball.mana
-        ? '魔力不足'
-        : `${fireball.mana} 魔力`
+  const castReason =
+    battleSpells.length === 0
+      ? '尚未学会法术'
+      : battleSpells.some((spell) => spellCanCast(spell))
+        ? '选择一个法术'
+        : '当前无法施放'
   const phaseLabel =
     battle.phase === 'player'
       ? '可以行动'
@@ -837,9 +858,7 @@ function BattleView() {
                 ? '战斗结束'
                 : '练习结束'
               : '行动条充能中'
-  const burnText = battle.enemyBurn
-    ? `烧伤 ×${battle.enemyBurn.stacks} · ${(battle.enemyBurn.ticksLeft / 10).toFixed(1)} 秒`
-    : ''
+  const burnText = battle.enemyBurn ? `烧伤 ×${battle.enemyBurn.stacks}` : ''
   const regenText = battle.enemyRegen
     ? `再生 ${battle.enemyRegen.stacks}`
     : ''
@@ -858,6 +877,11 @@ function BattleView() {
   }
   if (battle.playerBleed) playerStatusParts.push(`流血 ${battle.playerBleed.stacks} 层`)
   if (battle.playerRegen) playerStatusParts.push(`再生 ${battle.playerRegen.stacks} 层`)
+  if (battle.weaponEnchant) {
+    playerStatusParts.push(
+      `燃刃 ${Math.max(1, Math.ceil(battle.weaponEnchant.ticksLeft / 10))} 秒`,
+    )
+  }
   const playerStatus = playerStatusParts.join(' · ') || '—'
 
   const tracking = !!battle.tracking
@@ -893,7 +917,9 @@ function BattleView() {
           kind="gauge"
           ready={battle.enemyGauge >= 100}
         />
-        <div className="battle-status">状态　{enemyStatus}</div>
+        <div className="battle-status" title={burnText ? BURN_STATUS_DESC : undefined}>
+          状态　{enemyStatus}
+        </div>
       </div>
 
       <div className="battle-log" ref={logRef}>
@@ -939,7 +965,7 @@ function BattleView() {
           </button>
           <button
             className="battle-action-btn"
-            disabled={!canCast}
+            disabled={battleSpells.length === 0}
             onClick={() => openSubmenu('spell')}
           >
             <span className="battle-action-label">法术</span>
@@ -1030,17 +1056,34 @@ function BattleView() {
       {battle.phase === 'submenu' && battle.submenu === 'spell' && (
         <div className="battle-subpanel">
           <div className="battle-sub-title">选择法术</div>
-          <button
-            className="battle-sub-btn"
-            disabled={!canCast}
-            onClick={() => cast('fireball')}
-          >
-            <span>{fireball.name}</span>
-            <small>
-              {fireball.element} · {fireball.mana} 魔力 · 吟唱 {fireball.castTicks / 10} 秒 ·{' '}
-              {rangeText(fireballRange)}
-            </small>
-          </button>
+          {battleSpells.length === 0 && <div className="hint">尚未学会战斗法术。</div>}
+          {battleSpells.map((spell) => {
+            const cost = spellManaCost(data, spell)
+            const can = spellCanCast(spell)
+            const range = spellRange(spell)
+            const reason = !spellWeaponOk(spell)
+              ? spell.enchant
+                ? '需要冷兵器'
+                : '需要施法媒介'
+              : data.mana < cost
+                ? '魔力不足'
+                : ''
+            return (
+              <button
+                key={spell.id}
+                className="battle-sub-btn"
+                disabled={!can}
+                onClick={() => cast(spell.id)}
+              >
+                <span>{spell.name}</span>
+                <small>
+                  {spell.element} · {cost} 魔力 · 吟唱 {spell.castTicks / 10} 秒 ·{' '}
+                  {spell.enchant ? '附魔 20 秒' : range ? rangeText(range) : ''}
+                  {reason ? ` · ${reason}` : ''}
+                </small>
+              </button>
+            )
+          })}
           <button className="battle-back" onClick={back}>返回</button>
         </div>
       )}
@@ -3400,23 +3443,17 @@ function StatsModal() {
     cultivation: `当前：+${data.skills.cultivation.tier * 3}%`,
   }
 
-  const fireball = SPELLS.fireball
-  const gearSpellPower = Object.values(data.equipment).reduce(
-    (sum, id) => sum + (id ? ITEMS[id]?.spellPower ?? 0 : 0),
-    0,
-  )
-  const runeSpellPower =
-    [data.equipment.mainHand, data.equipment.accessory].some(
-      (id) => !!id && (data.engravings[id] ?? []).includes('spell'),
+  const skillTreeLink = (key: SkillKey) => {
+    if (!['brawl', 'sword', 'nature', 'divine'].includes(key)) return null
+    if (key !== 'nature') {
+      return <span className="skill-tree-link disabled">未开放</span>
+    }
+    return (
+      <button className="skill-tree-link" onClick={() => setModal('skillTree')}>
+        技能树 →
+      </button>
     )
-      ? 1
-      : 0
-  const spellPower = gearSpellPower + runeSpellPower
-  const fireballBase =
-    fireball.baseDamage + data.skills.nature.tier * fireball.tierScale + spellPower
-  const fireballFormula = `基础 ${fireball.baseDamage} + 自然系 +${
-    data.skills.nature.tier * fireball.tierScale
-  }${spellPower > 0 ? ` + 法术强度 +${spellPower}` : ''}，浮动 ${fireball.variance}；按目标法抗结算。`
+  }
 
   return (
     <ModalShell title="属性" wide onClose={() => setModal(null)}>
@@ -3489,27 +3526,6 @@ function StatsModal() {
       </div>
 
       <div className="stat-section">
-        <div className="stat-section-title">法术</div>
-        {data.spells.includes('fireball') ? (
-          <div className="stat-card">
-            <div className="stat-card-head">
-              <span className="stat-name">火球术</span>
-              <span className="stat-tier">自然系 · 火</span>
-            </div>
-            <div className="stat-desc">消耗 8 魔力，对单个目标造成伤害。需要主手施法媒介。</div>
-            <div className="stat-current">
-              当前基础伤害：{fireballBase}–{fireballBase + fireball.variance}
-            </div>
-            <div className="stat-formula">{fireballFormula}</div>
-          </div>
-        ) : (
-          <div className="hint">
-            尚未学会战斗法术。在藏书阁翻阅《火球术》，并达到自然系 0 级进度 30% 后可以学会。
-          </div>
-        )}
-      </div>
-
-      <div className="stat-section">
         <div className="stat-section-title">技能</div>
         {SKILL_ORDER.filter((k) => !['physique', 'knowledge', 'will'].includes(k)).map((k) => {
           const skill = data.skills[k]
@@ -3519,7 +3535,10 @@ function StatsModal() {
               <div className="stat-card-head">
                 <span className="stat-name">{SKILL_LABEL[k]}</span>
                 <span className="stat-tier">{tierName(k, skill.tier)}</span>
-                <span className="stat-pct">{formatPercent(skill.tier, skill.exp)}</span>
+                <span className="stat-head-right">
+                  <span className="stat-pct">{formatPercent(skill.tier, skill.exp)}</span>
+                  {skillTreeLink(k)}
+                </span>
               </div>
               {statLine(skillDesc[k] ?? '', skillBonus[k])}
               <div className="stat-bar">
@@ -3532,6 +3551,291 @@ function StatsModal() {
           种植暂未开放作物种植；目前通过采药、照料药草与温室辨认积累。
         </div>
       </div>
+    </ModalShell>
+  )
+}
+
+const TREE_PIXELS: Record<string, string[]> = {
+  eye: ['000000000','000111000','001000100','010111010','011111110','010111010','001000100','000111000','000000000'],
+  ring: ['000111000','001000100','010000010','100111001','100111001','100111001','010000010','001000100','000111000'],
+  star: ['000010000','000111000','111111111','011111110','001111100','011111110','011000110','000000000','000000000'],
+  fire: ['000010000','000111000','001111100','001111100','011111110','011111110','001111100','000111000','000010000'],
+  fire2: ['000010000','001111100','001111100','011111110','111111111','111111111','011111110','001111100','000010000'],
+}
+
+function TreePix({ name }: { name: string }) {
+  const bits = TREE_PIXELS[name] ?? TREE_PIXELS.ring
+  const n = bits.length
+  const rects: JSX.Element[] = []
+  for (let y = 0; y < n; y += 1) {
+    for (let x = 0; x < n; x += 1) {
+      if (bits[y][x] === '1') {
+        rects.push(<rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} />)
+      }
+    }
+  }
+  return (
+    <svg className="skill-tree-pix" viewBox={`0 0 ${n} ${n}`} preserveAspectRatio="xMidYMid meet">
+      {rects}
+    </svg>
+  )
+}
+
+function SkillTreeModal() {
+  const data = useGame((s) => s.data)
+  const setModal = useGame((s) => s.setModal)
+  const learn = useGame((s) => s.learnTreeNode)
+  const [selected, setSelected] = useState('fireUnderstanding')
+
+  const learned = natureTreeLearned(data)
+  const earned = natureInsightEarned(data)
+  const spent = natureInsightSpent(data)
+  const left = natureInsightLeft(data)
+
+  const nodeById = new Map(NATURE_TREE.map((node) => [node.id, node]))
+  const sense = nodeById.get('sense')!
+  const stable = nodeById.get('stable')!
+  const fireUnderstanding = nodeById.get('fireUnderstanding')!
+  const burnPrinciple = nodeById.get('burnPrinciple')!
+  const fireAffinity = nodeById.get('fireAffinity')!
+  const combustion = nodeById.get('combustion')!
+  const enchant = nodeById.get('enchant')!
+
+  const right = (node: (typeof NATURE_TREE)[number]) => node.x + node.size / 2 + 4
+  const edgeLeft = (node: (typeof NATURE_TREE)[number]) => node.x - node.size / 2 - 4
+  const edgeClass = (state: 'learned' | 'available' | 'locked') =>
+    state === 'learned' ? 'learned' : state === 'available' ? 'available' : 'locked'
+
+  const edges = [
+    {
+      d: `M ${right(sense)} ${sense.y} H ${edgeLeft(stable)}`,
+      cls: edgeClass(natureNodeState(data, stable)),
+    },
+    {
+      d: `M ${(sense.x + stable.x) / 2} ${sense.y} V ${fireUnderstanding.y} H ${edgeLeft(fireUnderstanding)}`,
+      cls: edgeClass(natureNodeState(data, fireUnderstanding)),
+    },
+    {
+      d: `M ${right(fireUnderstanding)} ${fireUnderstanding.y} H ${edgeLeft(burnPrinciple)}`,
+      cls: edgeClass(natureNodeState(data, burnPrinciple)),
+    },
+    {
+      d: `M ${right(burnPrinciple)} ${burnPrinciple.y} H ${edgeLeft(fireAffinity)}`,
+      cls: edgeClass(natureNodeState(data, fireAffinity)),
+    },
+    {
+      d: `M ${right(fireAffinity)} ${fireAffinity.y} H ${edgeLeft(combustion)}`,
+      cls: edgeClass(natureNodeState(data, combustion)),
+    },
+    {
+      d: `M ${enchant.x} ${burnPrinciple.y} V ${enchant.y - enchant.size / 2}`,
+      cls: edgeClass(natureNodeState(data, enchant)),
+    },
+  ]
+
+  const selectedNode = natureTreeNode(selected) ?? NATURE_TREE[0]
+  const selectedState = natureNodeState(data, selectedNode)
+  const selectedTierOk = data.skills.nature.tier >= selectedNode.minTier
+  const typeLabel =
+    selectedNode.kind === 'foundation'
+      ? '根基'
+      : selectedNode.kind === 'core'
+        ? '通用'
+        : selectedNode.kind === 'spell'
+          ? '树解锁法术'
+          : '理解'
+  const stateLabel =
+    selectedState === 'learned' ? '已掌握' : selectedState === 'available' ? '可点' : '未解锁'
+
+  const spellNode = (spell: { id: string; treeNode?: string }) => {
+    const bySpell = NATURE_TREE.find((node) => node.spellId === spell.id)
+    return bySpell ?? (spell.treeNode ? natureTreeNode(spell.treeNode) : undefined)
+  }
+
+  const relatedSpells = Object.values(SPELLS).filter((spell) => {
+    const node = spellNode(spell)
+    return spell.treeNode === selectedNode.id || node?.id === selectedNode.id
+  })
+
+  let action: JSX.Element | null = null
+  if (selectedState === 'learned') {
+    action = <span className="muted">已掌握</span>
+  } else if (selectedState === 'available') {
+    action =
+      left >= selectedNode.cost ? (
+        <button className="mini-btn" onClick={() => learn(selectedNode.id)}>
+          消耗 {selectedNode.cost} 理解点
+        </button>
+      ) : (
+        <span className="lack">理解点不足，还差 {selectedNode.cost - left} 点</span>
+      )
+  } else if (!selectedTierOk) {
+    action = <span className="lack">自然系 {selectedNode.minTier} 级解锁</span>
+  } else {
+    const missing = selectedNode.reqs.find((id) => !learned.includes(id))
+    action = (
+      <span className="lack">
+        先点出 {natureTreeNode(missing ?? '')?.name ?? '前置节点'}
+      </span>
+    )
+  }
+
+  const fireSpells = Object.values(SPELLS).filter((spell) => spell.element === '火')
+
+  return (
+    <ModalShell title="技能树 · 自然系" wide onClose={() => setModal(null)}>
+      <div className="skill-tree-meta">
+        <span>
+          自然系 <b>{tierName('nature', data.skills.nature.tier)}</b>
+        </span>
+        <span>
+          理解点 <b className="gold">{left}</b> / 已获得 {earned} · 已用 {spent}
+        </span>
+        <span>
+          已学法术 <b>{data.spells.length}</b>
+        </span>
+      </div>
+
+      <div className="skill-tree-viewport">
+        <div className="skill-tree-canvas">
+          <svg className="skill-tree-edges" width={560} height={420}>
+            {edges.map((edge) => (
+              <path key={edge.d} d={edge.d} className={`skill-tree-edge ${edge.cls}`} />
+            ))}
+          </svg>
+          {NATURE_TREE.map((node) => {
+            const state = natureNodeState(data, node)
+            const isSelected = selected === node.id
+            let sub = ''
+            if (state === 'available' && node.cost > 0) {
+              sub = `${node.cost} 点`
+            } else if (state === 'locked') {
+              if (data.skills.nature.tier < node.minTier) {
+                sub = `需 ${node.minTier} 级`
+              } else {
+                const missing = node.reqs.find((id) => !learned.includes(id))
+                if (missing) sub = `需 ${natureTreeNode(missing)?.name ?? '前置'}`
+              }
+            }
+            return (
+              <button
+                key={node.id}
+                type="button"
+                className={`skill-tree-node${isSelected ? ' sel' : ''}`}
+                style={{ left: `${node.x}px`, top: `${node.y - node.size / 2}px` }}
+                onClick={() => setSelected(node.id)}
+              >
+                <span
+                  className={`skill-tree-box ${node.kind} ${node.element} ${state}${
+                    node.kind === 'spell' ? ' circle' : ''
+                  }`}
+                  style={{ width: `${node.size}px`, height: `${node.size}px` }}
+                >
+                  <TreePix name={node.icon} />
+                  {state === 'learned' && <i className="skill-tree-check">✓</i>}
+                </span>
+                <span className="skill-tree-label">
+                  {node.name}
+                  {sub && <span className="skill-tree-sub">{sub}</span>}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      <div className="skill-tree-detail">
+        <div className="skill-tree-detail-head">
+          <span className="skill-tree-detail-name">{selectedNode.name}</span>
+          <span className="skill-tree-detail-type">
+            {typeLabel} · {selectedNode.element === 'fire' ? '火焰' : '通用'}
+          </span>
+          <span className="skill-tree-detail-state">{stateLabel}</span>
+        </div>
+        <div className="skill-tree-effect">{selectedNode.effect}</div>
+        <div className="skill-tree-req">
+          前置：
+          {selectedNode.reqs.length === 0 && '无'}
+          {selectedNode.reqs.map((id) => {
+            const ok = learned.includes(id)
+            return (
+              <span key={id} className={ok ? 'ok' : 'lack'}>
+                {ok ? '✓' : '✗'} {natureTreeNode(id)?.name}
+              </span>
+            )
+          })}
+          <span className={selectedTierOk ? 'ok' : 'lack'}>
+            {selectedTierOk ? '✓' : '✗'} 自然系 {selectedNode.minTier} 级
+          </span>
+        </div>
+        <div className="skill-tree-req">
+          关联法术：
+          {relatedSpells.length === 0
+            ? '无'
+            : relatedSpells
+                .map((spell) => {
+                  const known = data.spells.includes(spell.id)
+                  const node = spellNode(spell)
+                  const nodeState = node ? natureNodeState(data, node) : 'locked'
+                  const tag = known
+                    ? '已学'
+                    : nodeState === 'available'
+                      ? '可学'
+                      : spell.enchant
+                        ? '未解锁'
+                        : '未学会'
+                  return `${spell.name}（${tag}）`
+                })
+                .join('、')}
+        </div>
+        <div className="skill-tree-action">{action}</div>
+      </div>
+
+      <div className="skill-tree-section-title">法术 · 精通（火系）</div>
+      <div className="skill-tree-spell-grid">
+        {fireSpells.map((spell) => {
+          const known = data.spells.includes(spell.id)
+          const node = spellNode(spell)
+          const nodeState = node ? natureNodeState(data, node) : 'locked'
+          const available = !known && nodeState === 'available'
+          const mastery = data.spellMastery[spell.id] ?? { level: 0, exp: 0 }
+          const next = mastery.level < 3 ? SPELL_MASTERY_REQ[mastery.level] : null
+          const pct = next ? Math.min(100, (mastery.exp / next) * 100) : 100
+          const masteryName =
+            mastery.level === 0 ? '未入门' : ['', 'I', 'II', 'III'][mastery.level]
+          return (
+            <div
+              key={spell.id}
+              className={`skill-tree-spell ${known ? 'learned' : available ? 'available' : 'locked'}`}
+              title={spell.desc}
+            >
+              {spell.enchant && <span className="skill-tree-tag">树</span>}
+              <span className="skill-tree-spell-icon">
+                <TreePix name={spell.element === '火' ? 'fire' : (node?.icon ?? 'fire')} />
+              </span>
+              <span className="skill-tree-spell-name">{spell.name}</span>
+              {known ? (
+                <>
+                  <span className="skill-tree-mbar">
+                    <span className="skill-tree-mfill" style={{ width: `${pct}%` }} />
+                  </span>
+                  <span className="skill-tree-mtext">
+                    {next ? `${masteryName} · ${mastery.exp}/${next}` : 'III · 已满'}
+                  </span>
+                </>
+              ) : (
+                <span className="skill-tree-mtext">
+                  {available ? '可学习' : spell.enchant ? '未解锁' : '未学会'}
+                </span>
+              )}
+            </div>
+          )
+        })}
+      </div>
+
+      <p className="hint">
+        技能树只列出树内解锁的法术；火球术仍来自藏书阁。精通目前只记录经验，不提供额外效果。
+      </p>
     </ModalShell>
   )
 }
