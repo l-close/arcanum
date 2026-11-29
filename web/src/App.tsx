@@ -433,6 +433,7 @@ function GameScreen() {
   const data = useGame((s) => s.data)
   const sidebarOpen = useGame((s) => s.sidebarOpen)
   const modal = useGame((s) => s.modal)
+  const skillTreeOpen = useGame((s) => s.skillTreeOpen)
   const message = useGame((s) => s.message)
   const toggleSidebar = useGame((s) => s.toggleSidebar)
   const playerName = useGame((s) => s.player.name)
@@ -680,7 +681,6 @@ function GameScreen() {
       {modal === 'inventory' && <InventoryModal />}
       {modal === 'relations' && <RelationsModal />}
       {modal === 'stats' && <StatsModal />}
-      {modal === 'skillTree' && <SkillTreeModal />}
       {modal === 'eventPicker' && <EventPickerModal />}
       {modal === 'plazaNotices' && <PlazaNoticesModal />}
       {modal === 'bookshelf' && <BookshelfModal />}
@@ -709,6 +709,7 @@ function GameScreen() {
       {modal === 'import' && <ImportModal />}
       {modal === 'log' && <LogModal />}
       {modal === 'debug' && <DebugModal />}
+      {skillTreeOpen && <SkillTreeScreen />}
     </div>
   )
 }
@@ -3591,9 +3592,9 @@ function TreePix({ name }: { name: string }) {
   )
 }
 
-function SkillTreeModal() {
+function SkillTreeScreen() {
   const data = useGame((s) => s.data)
-  const setModal = useGame((s) => s.setModal)
+  const close = useGame((s) => s.closeSkillTree)
   const learn = useGame((s) => s.learnTreeNode)
   const tab = useGame((s) => s.skillTreeTab)
   const tree = SKILL_TREES[tab]
@@ -3603,6 +3604,22 @@ function SkillTreeModal() {
   const [selected, setSelected] = useState(
     tab === 'divine' ? 'healingBoost' : 'fireUnderstanding',
   )
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        close()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [close])
 
   const nodeById = new Map(tree.map((node) => [node.id, node]))
   const right = (node: (typeof tree)[number]) => node.x + node.size / 2 + 4
@@ -3648,8 +3665,9 @@ function SkillTreeModal() {
   } else {
     const divineSense = nodeById.get('divineSense')!
     const healingBoost = nodeById.get('healingBoost')!
+    const bendX = (divineSense.x + healingBoost.x) / 2
     edges.push({
-      d: `M ${right(divineSense)} ${divineSense.y} H ${edgeLeft(healingBoost)}`,
+      d: `M ${right(divineSense)} ${divineSense.y} H ${bendX} V ${healingBoost.y} H ${edgeLeft(healingBoost)}`,
       cls: edgeClass(treeNodeState(data, tab, healingBoost)),
     })
   }
@@ -3720,189 +3738,215 @@ function SkillTreeModal() {
   const skillLabel = SKILL_LABEL[tab]
 
   return (
-    <ModalShell title={`技能树 · ${skillLabel}`} wide onClose={() => setModal(null)}>
-      <div className="skill-tree-meta">
-        <span>
-          {skillLabel} <b>{tierName(tab, skill.tier)}</b>
-        </span>
-        <span>
-          理解点 <b className="gold">{progress.left}</b> / 已获得 {progress.earned} · 已用{' '}
-          {progress.spent}
-        </span>
-        <span>
-          已学法术 <b>{data.spells.length}</b>
-        </span>
-      </div>
+    <div
+      className="skill-screen"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`技能树 · ${skillLabel}`}
+    >
+      <header className="skill-screen-topbar">
+        <button
+          type="button"
+          className="skill-screen-back"
+          onClick={close}
+          aria-label="返回属性面板"
+        >
+          ← 返回
+        </button>
+        <div className="skill-screen-title">
+          技能树 <b>· {skillLabel}</b>
+        </div>
+        <div className="skill-screen-points">
+          理解点 <b>{progress.left}</b> / {progress.earned}
+        </div>
+      </header>
 
-      <div className="skill-tree-point-row">
-        <div className="skill-tree-point-top">
-          <span>
-            {progress.next === null
-              ? '已获得全部理解点'
-              : `距下一点 ${progress.remaining} 经验`}
-          </span>
-          <span>{progress.next === null ? '' : `${progress.prev} / ${progress.next}`}</span>
-        </div>
-        <div className="skill-tree-point-bar">
-          <div
-            className="skill-tree-point-fill"
-            style={{ width: `${progress.percent}%` }}
-          />
-        </div>
-      </div>
+      <div className="skill-screen-scroll">
+        <div className="skill-screen-content">
+          <div className="skill-tree-meta">
+            <span>
+              {skillLabel} <b>{tierName(tab, skill.tier)}</b>
+            </span>
+            <span>
+              理解点 <b className="gold">{progress.left}</b> / 已获得 {progress.earned} · 已用{' '}
+              {progress.spent}
+            </span>
+            <span>
+              已学法术 <b>{data.spells.length}</b>
+            </span>
+          </div>
 
-      <div className="skill-tree-viewport">
-        <div className="skill-tree-canvas">
-          <svg className="skill-tree-edges" width={560} height={420}>
-            {edges.map((edge) => (
-              <path key={edge.d} d={edge.d} className={`skill-tree-edge ${edge.cls}`} />
-            ))}
-          </svg>
-          {tree.map((node) => {
-            const state = treeNodeState(data, tab, node)
-            const isSelected = selected === node.id
-            let sub = ''
-            if (state === 'available' && node.cost > 0) {
-              sub = `${node.cost} 点`
-            } else if (state === 'locked') {
-              const missing = node.reqs.find((id) => !learned.includes(id))
-              if (missing) {
-                sub = `需解锁 ${skillTreeNode(tab, missing)?.name ?? '前置'}`
-              }
-            }
-            return (
-              <button
-                key={node.id}
-                type="button"
-                className={`skill-tree-node${isSelected ? ' sel' : ''}`}
-                style={{ left: `${node.x}px`, top: `${node.y - node.size / 2}px` }}
-                onClick={() => setSelected(node.id)}
-              >
-                <span
-                  className={`skill-tree-box ${node.kind} ${node.element} ${state}${
-                    node.kind === 'spell' ? ' circle' : ''
-                  }`}
-                  style={{ width: `${node.size}px`, height: `${node.size}px` }}
-                >
-                  <TreePix name={node.icon} />
-                  {state === 'learned' && <i className="skill-tree-check">✓</i>}
-                </span>
-                <span className="skill-tree-label">
-                  {node.name}
-                  {sub && <span className="skill-tree-sub">{sub}</span>}
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      </div>
-
-      <div className="skill-tree-detail">
-        <div className="skill-tree-detail-head">
-          <span className="skill-tree-detail-name">{selectedNode.name}</span>
-          <span className="skill-tree-detail-type">
-            {typeLabel} · {branchLabel}
-          </span>
-          <span className="skill-tree-detail-state">{stateLabel}</span>
-        </div>
-        <div className="skill-tree-effect">{selectedNode.effect}</div>
-        <div className="skill-tree-req">
-          前置：
-          {selectedNode.reqs.length === 0 && '无'}
-          {selectedNode.reqs.map((id) => {
-            const ok = learned.includes(id)
-            return (
-              <span key={id} className={ok ? 'ok' : 'lack'}>
-                {ok ? '✓' : '✗'} {skillTreeNode(tab, id)?.name}
+          <div className="skill-tree-point-row">
+            <div className="skill-tree-point-top">
+              <span>
+                {progress.next === null
+                  ? '已获得全部理解点'
+                  : `距下一点 ${progress.remaining} 经验`}
               </span>
-            )
-          })}
-        </div>
-        <div className="skill-tree-req">
-          关联法术：
-          {relatedSpells.length === 0
-            ? '无'
-            : relatedSpells
-                .map((spell) => {
-                  const known = data.spells.includes(spell.id)
-                  const node = spellNode(spell)
-                  const nodeState = node ? treeNodeState(data, tab, node) : 'locked'
-                  const tag = known
-                    ? '已学'
-                    : nodeState === 'available'
-                      ? '可学'
-                      : spell.enchant
-                        ? '未解锁'
-                        : '未学会'
-                  return `${spell.name}（${tag}）`
-                })
-                .join('、')}
-        </div>
-        <div className="skill-tree-action">{action}</div>
-      </div>
-
-      <div className="skill-tree-section-title">
-        法术 · 精通（{tab === 'nature' ? '火系' : '神圣系'}）
-      </div>
-      <div className="skill-tree-spell-grid">
-        {treeSpells.map((spell) => {
-          const known = data.spells.includes(spell.id)
-          const node = spellNode(spell)
-          const nodeState = node ? treeNodeState(data, tab, node) : 'locked'
-          const available = !known && nodeState === 'available'
-          const mastery = data.spellMastery[spell.id] ?? { level: 0, exp: 0 }
-          const next = mastery.level < 3 ? SPELL_MASTERY_REQ[mastery.level] : null
-          const pct = next ? Math.min(100, (mastery.exp / next) * 100) : 100
-          const masteryName =
-            mastery.level === 0 ? '未入门' : ['', 'I', 'II', 'III'][mastery.level]
-          return (
-            <div
-              key={spell.id}
-              className={`skill-tree-spell ${
-                known ? 'learned' : available ? 'available' : 'locked'
-              }`}
-              title={spell.desc}
-            >
-              {spell.enchant && <span className="skill-tree-tag">树</span>}
-              <span
-                className={`skill-tree-spell-icon${tab === 'divine' ? ' divine' : ''}`}
-              >
-                <TreePix
-                  name={
-                    spell.id === 'heal'
-                      ? 'heal'
-                      : spell.element === '火'
-                        ? 'fire'
-                        : (node?.icon ?? 'fire')
-                  }
-                />
-              </span>
-              <span className="skill-tree-spell-name">{spell.name}</span>
-              {known ? (
-                <>
-                  <span className="skill-tree-mbar">
-                    <span className="skill-tree-mfill" style={{ width: `${pct}%` }} />
-                  </span>
-                  <span className="skill-tree-mtext">
-                    {next ? `${masteryName} · ${mastery.exp}/${next}` : 'III · 已满'}
-                  </span>
-                </>
-              ) : (
-                <span className="skill-tree-mtext">
-                  {available ? '可学习' : spell.enchant ? '未解锁' : '未学会'}
-                </span>
-              )}
+              <span>{progress.next === null ? '' : `${progress.prev} / ${progress.next}`}</span>
             </div>
-          )
-        })}
-      </div>
+            <div className="skill-tree-point-bar">
+              <div
+                className="skill-tree-point-fill"
+                style={{ width: `${progress.percent}%` }}
+              />
+            </div>
+          </div>
 
-      <p className="hint">
-        {tab === 'nature'
-          ? '技能树只列出树内解锁的法术；火球术仍来自藏书阁。精通目前只记录经验，不提供额外效果。'
-          : '治疗术是开局就会的基础法术；精通目前只记录经验，不提供额外效果。'}
-      </p>
-    </ModalShell>
+          <div className="skill-tree-viewport">
+            <div className="skill-tree-canvas">
+              <svg className="skill-tree-edges" width={560} height={420}>
+                {edges.map((edge) => (
+                  <path key={edge.d} d={edge.d} className={`skill-tree-edge ${edge.cls}`} />
+                ))}
+              </svg>
+              {tree.map((node) => {
+                const state = treeNodeState(data, tab, node)
+                const isSelected = selected === node.id
+                let sub = ''
+                if (state === 'available' && node.cost > 0) {
+                  sub = `${node.cost} 点`
+                } else if (state === 'locked') {
+                  const missing = node.reqs.find((id) => !learned.includes(id))
+                  if (missing) {
+                    sub = `需解锁 ${skillTreeNode(tab, missing)?.name ?? '前置'}`
+                  }
+                }
+                return (
+                  <button
+                    key={node.id}
+                    type="button"
+                    className={`skill-tree-node${isSelected ? ' sel' : ''}`}
+                    style={{ left: `${node.x}px`, top: `${node.y - node.size / 2}px` }}
+                    onClick={() => setSelected(node.id)}
+                  >
+                    <span
+                      className={`skill-tree-box ${node.kind} ${node.element} ${state}${
+                        node.kind === 'spell' ? ' circle' : ''
+                      }`}
+                      style={{ width: `${node.size}px`, height: `${node.size}px` }}
+                    >
+                      <TreePix name={node.icon} />
+                      {state === 'learned' && <i className="skill-tree-check">✓</i>}
+                    </span>
+                    <span className="skill-tree-label">
+                      {node.name}
+                      {sub && <span className="skill-tree-sub">{sub}</span>}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="skill-tree-detail">
+            <div className="skill-tree-detail-head">
+              <span className="skill-tree-detail-name">{selectedNode.name}</span>
+              <span className="skill-tree-detail-type">
+                {typeLabel} · {branchLabel}
+              </span>
+              <span className="skill-tree-detail-state">{stateLabel}</span>
+            </div>
+            <div className="skill-tree-effect">{selectedNode.effect}</div>
+            <div className="skill-tree-req">
+              前置：
+              {selectedNode.reqs.length === 0 && '无'}
+              {selectedNode.reqs.map((id) => {
+                const ok = learned.includes(id)
+                return (
+                  <span key={id} className={ok ? 'ok' : 'lack'}>
+                    {ok ? '✓' : '✗'} {skillTreeNode(tab, id)?.name}
+                  </span>
+                )
+              })}
+            </div>
+            <div className="skill-tree-req">
+              关联法术：
+              {relatedSpells.length === 0
+                ? '无'
+                : relatedSpells
+                    .map((spell) => {
+                      const known = data.spells.includes(spell.id)
+                      const node = spellNode(spell)
+                      const nodeState = node ? treeNodeState(data, tab, node) : 'locked'
+                      const tag = known
+                        ? '已学'
+                        : nodeState === 'available'
+                          ? '可学'
+                          : spell.enchant
+                            ? '未解锁'
+                            : '未学会'
+                      return `${spell.name}（${tag}）`
+                    })
+                    .join('、')}
+            </div>
+            <div className="skill-tree-action">{action}</div>
+          </div>
+
+          <div className="skill-tree-section-title">
+            法术 · 精通（{tab === 'nature' ? '火系' : '神圣系'}）
+          </div>
+          <div className="skill-tree-spell-grid">
+            {treeSpells.map((spell) => {
+              const known = data.spells.includes(spell.id)
+              const node = spellNode(spell)
+              const nodeState = node ? treeNodeState(data, tab, node) : 'locked'
+              const available = !known && nodeState === 'available'
+              const mastery = data.spellMastery[spell.id] ?? { level: 0, exp: 0 }
+              const next = mastery.level < 3 ? SPELL_MASTERY_REQ[mastery.level] : null
+              const pct = next ? Math.min(100, (mastery.exp / next) * 100) : 100
+              const masteryName =
+                mastery.level === 0 ? '未入门' : ['', 'I', 'II', 'III'][mastery.level]
+              return (
+                <div
+                  key={spell.id}
+                  className={`skill-tree-spell ${
+                    known ? 'learned' : available ? 'available' : 'locked'
+                  }`}
+                  title={spell.desc}
+                >
+                  {spell.enchant && <span className="skill-tree-tag">树</span>}
+                  <span
+                    className={`skill-tree-spell-icon${tab === 'divine' ? ' divine' : ''}`}
+                  >
+                    <TreePix
+                      name={
+                        spell.id === 'heal'
+                          ? 'heal'
+                          : spell.element === '火'
+                            ? 'fire'
+                            : (node?.icon ?? 'fire')
+                      }
+                    />
+                  </span>
+                  <span className="skill-tree-spell-name">{spell.name}</span>
+                  {known ? (
+                    <>
+                      <span className="skill-tree-mbar">
+                        <span className="skill-tree-mfill" style={{ width: `${pct}%` }} />
+                      </span>
+                      <span className="skill-tree-mtext">
+                        {next ? `${masteryName} · ${mastery.exp}/${next}` : 'III · 已满'}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="skill-tree-mtext">
+                      {available ? '可学习' : spell.enchant ? '未解锁' : '未学会'}
+                    </span>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+
+          <p className="hint">
+            {tab === 'nature'
+              ? '技能树只列出树内解锁的法术；火球术仍来自藏书阁。精通目前只记录经验，不提供额外效果。'
+              : '治疗术是开局就会的基础法术；精通目前只记录经验，不提供额外效果。'}
+          </p>
+        </div>
+      </div>
+    </div>
   )
 }
 

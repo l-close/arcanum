@@ -1827,6 +1827,85 @@ button:disabled {
 .ok { color: var(--green); }
 .lack { color: var(--red); }
 
+.skill-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(201, 162, 39, 0.06), transparent 58%),
+    var(--bg);
+}
+
+.skill-screen-topbar {
+  flex: 0 0 auto;
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(18, 21, 26, 0.96);
+  backdrop-filter: blur(8px);
+}
+
+.skill-screen-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 13px;
+  font-family: inherit;
+  padding: 5px 11px;
+  cursor: pointer;
+}
+
+.skill-screen-back:hover {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.skill-screen-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-family: var(--serif);
+  font-size: 18px;
+  letter-spacing: 0.08em;
+  color: var(--gold);
+}
+
+.skill-screen-title b {
+  color: var(--text);
+  font-weight: 400;
+}
+
+.skill-screen-points {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.skill-screen-points b {
+  color: var(--gold);
+  font-weight: 500;
+}
+
+.skill-screen-scroll {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.skill-screen-content {
+  width: 760px;
+  max-width: calc(100% - 36px);
+  margin: 0 auto;
+  padding: 18px 0 46px;
+}
+
 .skill-tree-meta {
   display: flex;
   flex-wrap: wrap;
@@ -1879,6 +1958,7 @@ button:disabled {
   position: relative;
   width: 560px;
   height: 420px;
+  margin: 0 auto;
 }
 
 .skill-tree-edges { position: absolute; inset: 0; pointer-events: none; }
@@ -2097,3 +2177,15 @@ button:disabled {
 
 .skill-tree-mfill { display: block; height: 100%; background: var(--amber); }
 .skill-tree-mtext { display: block; font-size: 10px; color: var(--muted); margin-top: 2px; }
+
+@media (max-width: 620px) {
+  .skill-screen-topbar {
+    gap: 10px;
+    padding: 0 12px;
+    padding-top: env(safe-area-inset-top);
+  }
+
+  .skill-screen-title { font-size: 15px; }
+  .skill-screen-points { display: none; }
+  .skill-screen-content { max-width: calc(100% - 20px); }
+}

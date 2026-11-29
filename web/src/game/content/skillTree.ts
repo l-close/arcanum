@@ -136,8 +136,8 @@ export const DIVINE_TREE: SkillTreeNode[] = [
     cost: 0,
     reqs: [],
     effect: '解锁神圣系技能树。',
-    x: 140,
-    y: 200,
+    x: 150,
+    y: 170,
     size: 44,
   },
   {
@@ -149,8 +149,8 @@ export const DIVINE_TREE: SkillTreeNode[] = [
     cost: 1,
     reqs: ['divineSense'],
     effect: '治疗术治疗量 +3。',
-    x: 320,
-    y: 200,
+    x: 360,
+    y: 310,
     size: 42,
   },
 ]

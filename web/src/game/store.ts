@@ -1527,7 +1527,7 @@ function applyChangmingEffects(d: GameData, e?: ChangmingEffects): void {
   }
 }
 
-type Modal = 'sleep' | 'study' | 'practice' | 'battleSelect' | 'wait' | 'save' | 'export' | 'import' | 'log' | 'debug' | 'inventory' | 'shop' | 'drinks' | 'relations' | 'stats' | 'eventPicker' | 'plazaNotices' | 'bookshelf' | 'reading' | 'exam' | 'examHandoff' | 'examOpen' | 'westBoard' | 'westRecord' | 'academyBoard' | 'guildBoard' | 'brew' | 'workshop' | 'engrave' | 'starChart' | 'calendar' | 'commissions' | 'skillTree' | 'bestiary' | 'changmingConfirm' | 'garden' | 'cook' | null
+type Modal = 'sleep' | 'study' | 'practice' | 'battleSelect' | 'wait' | 'save' | 'export' | 'import' | 'log' | 'debug' | 'inventory' | 'shop' | 'drinks' | 'relations' | 'stats' | 'eventPicker' | 'plazaNotices' | 'bookshelf' | 'reading' | 'exam' | 'examHandoff' | 'examOpen' | 'westBoard' | 'westRecord' | 'academyBoard' | 'guildBoard' | 'brew' | 'workshop' | 'engrave' | 'starChart' | 'calendar' | 'commissions' | 'bestiary' | 'changmingConfirm' | 'garden' | 'cook' | null
 
 type TitlePanel = 'saves' | 'export' | 'import' | null
 
@@ -1551,6 +1551,7 @@ type Store = {
   sidebarOpen: boolean
   modal: Modal
   skillTreeTab: SkillTreeId
+  skillTreeOpen: boolean
   titlePanel: TitlePanel
   message: string
   savesRev: number
@@ -1574,6 +1575,7 @@ type Store = {
   toggleSidebar: () => void
   setModal: (m: Modal) => void
   openSkillTree: (treeId: SkillTreeId) => void
+  closeSkillTree: () => void
   learnTreeNode: (treeId: SkillTreeId, id: string) => void
   setTitlePanel: (p: TitlePanel) => void
   clearNotice: () => void
@@ -1943,6 +1945,7 @@ export const useGame = create<Store>((set, get) => {
     sidebarOpen: typeof window !== 'undefined' ? window.innerWidth > 860 : true,
     modal: null,
     skillTreeTab: 'nature',
+    skillTreeOpen: false,
     titlePanel: null,
     message: '',
     savesRev: 0,
@@ -1960,7 +1963,7 @@ export const useGame = create<Store>((set, get) => {
     examCourseId: null,
     battleBonusCopper: 0,
 
-    setScreen: (screen) => set({ screen }),
+    setScreen: (screen) => set({ screen, skillTreeOpen: false }),
     startNewGame: (name, gender) => {
       const data = freshData()
       set({
@@ -1968,6 +1971,7 @@ export const useGame = create<Store>((set, get) => {
         player: { name: name.trim() || '无名', gender },
         data,
         modal: null,
+        skillTreeOpen: false,
         titlePanel: null,
         message: '',
         storyReply: null,
@@ -1995,6 +1999,7 @@ export const useGame = create<Store>((set, get) => {
         player: s.player,
         data: normalizeData(s.data),
         modal: null,
+        skillTreeOpen: false,
         titlePanel: null,
         message: '',
         storyReply: null,
@@ -2014,8 +2019,9 @@ export const useGame = create<Store>((set, get) => {
       return true
     },
     toggleSidebar: () => set({ sidebarOpen: !get().sidebarOpen }),
-    setModal: (modal) => set({ modal }),
-    openSkillTree: (treeId) => set({ skillTreeTab: treeId, modal: 'skillTree' }),
+    setModal: (modal) => set({ modal, skillTreeOpen: false }),
+    openSkillTree: (treeId) => set({ skillTreeTab: treeId, skillTreeOpen: true }),
+    closeSkillTree: () => set({ skillTreeOpen: false }),
     learnTreeNode: (treeId, id) => {
       const { data } = get()
       const node = skillTreeNode(treeId, id)
