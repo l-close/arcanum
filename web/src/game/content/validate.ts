@@ -19,7 +19,6 @@ import {
   ITEMS,
   LOCATIONS,
   MEAL_WINDOWS,
-  NATURE_TREE,
   NPCS,
   RECIPES,
   REPUTATION_BANDS,
@@ -27,6 +26,7 @@ import {
   RUNES,
   SHOP_STOCKS,
   SKILL_ORDER,
+  SKILL_TREES,
   SPELLS,
   YEAR_DAYS,
   WEST_COMMISSIONS,
@@ -356,7 +356,6 @@ export function validateContent(): ContentIssue[] {
   for (const spell of Object.values(SPELLS)) {
     if (!nonNegative(spell.mana)) error('spells', `${spell.id}: mana 为负`)
     if (!nonNegative(spell.baseDamage)) error('spells', `${spell.id}: baseDamage 为负`)
-    if (!nonNegative(spell.tierScale)) error('spells', `${spell.id}: tierScale 为负`)
     if (!nonNegative(spell.variance)) error('spells', `${spell.id}: variance 为负`)
     if (spell.castTicks <= 0) error('spells', `${spell.id}: castTicks 必须大于 0`)
   }
@@ -643,27 +642,25 @@ export function validateContent(): ContentIssue[] {
     }
   }
 
-  const treeIds = new Set(NATURE_TREE.map((node) => node.id))
-  if (treeIds.size !== NATURE_TREE.length) {
-    error('skillTree', '节点 id 重复')
-  }
-  for (const node of NATURE_TREE) {
-    if (!node.name) error('skillTree', `${node.id}: 缺少名称`)
-    if (node.minTier < 0 || node.minTier > 4) {
-      error('skillTree', `${node.id}: minTier 越界`)
+  for (const [treeId, tree] of Object.entries(SKILL_TREES)) {
+    const treeIds = new Set(tree.map((node) => node.id))
+    if (treeIds.size !== tree.length) {
+      error('skillTree', `${treeId}: 节点 id 重复`)
     }
-    if (node.cost < 0) {
-      error('skillTree', `${node.id}: cost 为负`)
-    }
-    for (const req of node.reqs) {
-      if (!treeIds.has(req)) {
-        error('skillTree', `${node.id}: 前置 ${req} 不存在`)
+    for (const node of tree) {
+      if (!node.name) error('skillTree', `${treeId}/${node.id}: 缺少名称`)
+      if (node.cost < 0) {
+        error('skillTree', `${treeId}/${node.id}: cost 为负`)
+      }
+      for (const req of node.reqs) {
+        if (!treeIds.has(req)) {
+          error('skillTree', `${treeId}/${node.id}: 前置 ${req} 不存在`)
+        }
+      }
+      if (node.spellId && !SPELLS[node.spellId]) {
+        error('skillTree', `${treeId}/${node.id}: 法术 ${node.spellId} 不存在`)
       }
     }
-    if (node.spellId && !SPELLS[node.spellId]) {
-      error('skillTree', `${node.id}: 法术 ${node.spellId} 不存在`)
-    }
   }
-
   return issues
 }

@@ -1839,6 +1839,33 @@ button:disabled {
 .skill-tree-meta b { color: var(--text); font-weight: 500; }
 .skill-tree-meta .gold { color: var(--gold); }
 
+.skill-tree-point-row {
+  padding: 0 0 12px;
+}
+
+.skill-tree-point-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.skill-tree-point-top b { color: var(--gold); font-weight: 500; }
+
+.skill-tree-point-bar {
+  height: 6px;
+  background: #0b0d10;
+  border: 1px solid var(--line);
+}
+
+.skill-tree-point-fill {
+  height: 100%;
+  background: var(--amber);
+}
+
 .skill-tree-viewport {
   overflow-x: auto;
   border: 1px solid var(--line);
@@ -1906,6 +1933,7 @@ button:disabled {
   background: rgba(216, 180, 90, 0.06);
 }
 .skill-tree-box.insight.fire { box-shadow: inset 0 -2px 0 var(--red); }
+.skill-tree-box.insight.divine { box-shadow: inset 0 -2px 0 var(--blue); }
 .skill-tree-box.spell {
   border-color: var(--red);
   color: var(--red);
@@ -2039,6 +2067,11 @@ button:disabled {
   align-items: center;
   justify-content: center;
   color: var(--red);
+}
+
+.skill-tree-spell-icon.divine {
+  border-color: var(--blue);
+  color: var(--blue);
 }
 
 .skill-tree-spell-name { display: block; font-size: 11px; color: var(--text); }

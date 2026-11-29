@@ -761,7 +761,7 @@ export const BOOKS: Record<string, BookDef> = {
     repeatable: false,
     spiritCost: 1,
     requiresFlag: 'fireball_ready',
-    requirementText: '自然系 0 级进度 30%',
+    requirementText: '自然系入门进度 30%',
     foundText:
       '你在一本讲基础法术的旧册子后面，翻到一本薄薄的手抄本。\n封面上写着《火球术》。',
     reward: { spell: 'fireball', text: '学会火球术' },

@@ -1,6 +1,8 @@
 // arcanum: skill-tree
 
-export type SkillTreeElement = 'root' | 'fire'
+export type SkillTreeId = 'nature' | 'divine'
+
+export type SkillTreeElement = 'root' | 'fire' | 'divine'
 
 export type SkillTreeNodeKind = 'foundation' | 'core' | 'insight' | 'spell'
 
@@ -10,8 +12,6 @@ export type SkillTreeNode = {
   kind: SkillTreeNodeKind
   element: SkillTreeElement
   icon: string
-  /** 需要的自然系等级（沿用现有 0–4 级）。 */
-  minTier: number
   /** 消耗的理解点。根基节点为 0。 */
   cost: number
   reqs: string[]
@@ -24,9 +24,12 @@ export type SkillTreeNode = {
 }
 
 /**
- * 自然系试行树：通用主干 + 火系一条。
- * 火焰理解从魔力感知分出，不依赖法术稳定。
+ * 理解点经验阈值：累计技能经验达到这些值时，获得第 N 点。
+ * 只用于技能树，不改变五档技能面板。
  */
+export const INSIGHT_THRESHOLDS = [100, 300, 700, 1400, 2600, 4600, 7800, 12800, 20800, 31700]
+
+/** 自然系试行树：通用主干 + 火系一条。 */
 export const NATURE_TREE: SkillTreeNode[] = [
   {
     id: 'sense',
@@ -34,7 +37,6 @@ export const NATURE_TREE: SkillTreeNode[] = [
     kind: 'foundation',
     element: 'root',
     icon: 'eye',
-    minTier: 0,
     cost: 0,
     reqs: [],
     effect: '解锁技能树。',
@@ -48,7 +50,6 @@ export const NATURE_TREE: SkillTreeNode[] = [
     kind: 'core',
     element: 'root',
     icon: 'ring',
-    minTier: 1,
     cost: 1,
     reqs: ['sense'],
     effect: '所有法术魔力消耗 -1。',
@@ -62,10 +63,9 @@ export const NATURE_TREE: SkillTreeNode[] = [
     kind: 'insight',
     element: 'fire',
     icon: 'fire',
-    minTier: 1,
     cost: 1,
     reqs: ['sense'],
-    effect: '火系法术伤害 +1。',
+    effect: '火系法术伤害 +2。',
     x: 190,
     y: 260,
     size: 42,
@@ -76,7 +76,6 @@ export const NATURE_TREE: SkillTreeNode[] = [
     kind: 'insight',
     element: 'fire',
     icon: 'fire2',
-    minTier: 2,
     cost: 1,
     reqs: ['fireUnderstanding'],
     effect: '火系法术命中时附加 2 层燃烧。',
@@ -90,10 +89,9 @@ export const NATURE_TREE: SkillTreeNode[] = [
     kind: 'insight',
     element: 'fire',
     icon: 'star',
-    minTier: 2,
     cost: 1,
     reqs: ['burnPrinciple'],
-    effect: '火系法术伤害 +2。',
+    effect: '火系法术伤害 +3。',
     x: 390,
     y: 260,
     size: 42,
@@ -104,7 +102,6 @@ export const NATURE_TREE: SkillTreeNode[] = [
     kind: 'insight',
     element: 'fire',
     icon: 'fire2',
-    minTier: 3,
     cost: 2,
     reqs: ['fireAffinity'],
     effect: '每层燃烧伤害 +1。',
@@ -118,7 +115,6 @@ export const NATURE_TREE: SkillTreeNode[] = [
     kind: 'spell',
     element: 'fire',
     icon: 'fire',
-    minTier: 2,
     cost: 1,
     reqs: ['burnPrinciple'],
     effect: '12 魔力 · 吟唱 1.2 秒 · 为当前冷兵器附魔 20 秒；命中时 100% 施加 1 层燃烧。',
@@ -129,12 +125,46 @@ export const NATURE_TREE: SkillTreeNode[] = [
   },
 ]
 
-export const NATURE_TREE_ROOT = 'sense'
+/** 神圣系试行树：通用 + 治疗。 */
+export const DIVINE_TREE: SkillTreeNode[] = [
+  {
+    id: 'divineSense',
+    name: '神圣感知',
+    kind: 'foundation',
+    element: 'divine',
+    icon: 'star',
+    cost: 0,
+    reqs: [],
+    effect: '解锁神圣系技能树。',
+    x: 140,
+    y: 200,
+    size: 44,
+  },
+  {
+    id: 'healingBoost',
+    name: '治疗强化',
+    kind: 'insight',
+    element: 'divine',
+    icon: 'heal',
+    cost: 1,
+    reqs: ['divineSense'],
+    effect: '治疗术治疗量 +3。',
+    x: 320,
+    y: 200,
+    size: 42,
+  },
+]
 
-export function natureTreeNode(id: string): SkillTreeNode | undefined {
-  return NATURE_TREE.find((node) => node.id === id)
+export const SKILL_TREES: Record<SkillTreeId, SkillTreeNode[]> = {
+  nature: NATURE_TREE,
+  divine: DIVINE_TREE,
 }
 
-export function natureTreeNodesForSpell(spellId: string): SkillTreeNode[] {
-  return NATURE_TREE.filter((node) => node.spellId === spellId)
+export const SKILL_TREE_ROOT: Record<SkillTreeId, string> = {
+  nature: 'sense',
+  divine: 'divineSense',
+}
+
+export function skillTreeNode(treeId: SkillTreeId, id: string): SkillTreeNode | undefined {
+  return SKILL_TREES[treeId].find((node) => node.id === id)
 }

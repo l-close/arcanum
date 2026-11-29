@@ -79,13 +79,16 @@ export type SpellDef = {
   desc: string
   mana: number
   baseDamage: number
-  tierScale: number
   variance: number
   castTicks: number
   /** 附魔类法术：不造成直接伤害，改为施加战斗内增益。 */
   enchant?: boolean
+  /** 治疗类法术：恢复玩家生命，不造成伤害。 */
+  heal?: number
   /** 技能树中解锁或关联此法术的节点 id。 */
   treeNode?: string
+  /** 技能树中强化此法术的节点 id。 */
+  boostNode?: string
 }
 
 export const SPELLS: Record<string, SpellDef> = {
@@ -96,10 +99,22 @@ export const SPELLS: Record<string, SpellDef> = {
     desc: '自然系·火。把魔力压成一颗火球，砸向单个目标。',
     mana: 8,
     baseDamage: 12,
-    tierScale: 4,
     variance: 3,
     castTicks: 10,
     treeNode: 'sense',
+  },
+  heal: {
+    id: 'heal',
+    name: '治疗术',
+    element: '神圣',
+    desc: '最基础的神圣系治疗法术。恢复少量生命。',
+    mana: 10,
+    baseDamage: 0,
+    variance: 0,
+    castTicks: 10,
+    heal: 15,
+    treeNode: 'divineSense',
+    boostNode: 'healingBoost',
   },
   flame_blade: {
     id: 'flame_blade',
@@ -108,7 +123,6 @@ export const SPELLS: Record<string, SpellDef> = {
     desc: '为当前冷兵器附魔，命中时施加燃烧。',
     mana: 12,
     baseDamage: 0,
-    tierScale: 0,
     variance: 0,
     castTicks: 12,
     enchant: true,
@@ -127,11 +141,10 @@ export const FIREBALL_READING_EXP = 60
 
 export function spellDamageRange(
   spell: SpellDef,
-  natureTier: number,
   resist: number,
   spellPower = 0,
 ): [number, number] {
-  const base = spell.baseDamage + natureTier * spell.tierScale + spellPower
+  const base = spell.baseDamage + spellPower
   return [applyDefense(base, resist), applyDefense(base + spell.variance, resist)]
 }
 

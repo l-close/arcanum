@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  natureInsightEarned,
-  natureInsightLeft,
-  natureInsightSpent,
-  natureNodeState,
-  natureTreeLearned,
+  healAmount,
+  insightProgress,
   SPELL_MASTERY_REQ,
   spellManaCost,
+  treeLearned,
+  treeNodeState,
   treeSpellBonus,
   useGame,
 } from './game/store'
@@ -112,8 +111,8 @@ import {
   SLEEP_MIN_RECOVERY_MINUTES,
   SPELLS,
   BURN_STATUS_DESC,
-  NATURE_TREE,
-  natureTreeNode,
+  SKILL_TREES,
+  skillTreeNode,
   TAVERN_DRINK_END,
   TAVERN_OPEN_END,
   TAVERN_OPEN_START,
@@ -794,15 +793,16 @@ function BattleView() {
     .map((id) => SPELLS[id])
     .filter((spell): spell is NonNullable<typeof spell> => !!spell)
   const spellWeaponOk = (spell: NonNullable<(typeof battleSpells)[number]>) =>
-    spell.enchant ? !!weapon && !weapon.medium : hasMedium
+    spell.enchant ? !!weapon && !weapon.medium : spell.heal ? true : hasMedium
   const spellCanCast = (spell: NonNullable<(typeof battleSpells)[number]>) =>
-    spellWeaponOk(spell) && data.mana >= spellManaCost(data, spell)
+    spellWeaponOk(spell) &&
+    data.mana >= spellManaCost(data, spell) &&
+    !(spell.heal && battle.playerHp >= hpMax)
   const spellRange = (spell: NonNullable<(typeof battleSpells)[number]>) =>
-    spell.enchant
+    spell.enchant || spell.heal
       ? null
       : spellDamageRange(
           spell,
-          data.skills.nature.tier,
           enemy.resist,
           gearSum('spellPower') +
             (runeOn('mainHand', 'spell') || runeOn('accessory', 'spell') ? 1 : 0) +
@@ -1061,13 +1061,15 @@ function BattleView() {
             const cost = spellManaCost(data, spell)
             const can = spellCanCast(spell)
             const range = spellRange(spell)
-            const reason = !spellWeaponOk(spell)
-              ? spell.enchant
-                ? '需要冷兵器'
-                : '需要施法媒介'
-              : data.mana < cost
-                ? '魔力不足'
-                : ''
+            const reason = spell.heal && battle.playerHp >= hpMax
+              ? '生命已满'
+              : !spellWeaponOk(spell)
+                ? spell.enchant
+                  ? '需要冷兵器'
+                  : '需要施法媒介'
+                : data.mana < cost
+                  ? '魔力不足'
+                  : ''
             return (
               <button
                 key={spell.id}
@@ -1078,7 +1080,13 @@ function BattleView() {
                 <span>{spell.name}</span>
                 <small>
                   {spell.element} · {cost} 魔力 · 吟唱 {spell.castTicks / 10} 秒 ·{' '}
-                  {spell.enchant ? '附魔 20 秒' : range ? rangeText(range) : ''}
+                  {spell.enchant
+                    ? '附魔 20 秒'
+                    : spell.heal
+                      ? `恢复 ${healAmount(data)} 生命`
+                      : range
+                        ? rangeText(range)
+                        : ''}
                   {reason ? ` · ${reason}` : ''}
                 </small>
               </button>
@@ -3362,6 +3370,7 @@ function StatsModal() {
   const data = useGame((s) => s.data)
   const battle = useGame((s) => s.battle)
   const setModal = useGame((s) => s.setModal)
+  const openSkillTree = useGame((s) => s.openSkillTree)
   const year = currentYear(data.day)
   const courses = coursesForYear(year)
   const nextThreshold = nextExamThreshold(data.day, data.minutes)
@@ -3431,7 +3440,7 @@ function StatsModal() {
     brawl: '徒手或持杖攻击伤害 +2 / 级。',
     sword: '持剑攻击伤害 +2 / 级。',
     nature: '影响自然系法术。',
-    divine: '尚未开放成长途径。',
+    divine: '影响神圣系法术。',
     alchemy: '炼药成功率 +15% / 级，精制率 +10% / 级。',
     cultivation: '野外采药成功率 +3% / 级。',
   }
@@ -3445,11 +3454,11 @@ function StatsModal() {
 
   const skillTreeLink = (key: SkillKey) => {
     if (!['brawl', 'sword', 'nature', 'divine'].includes(key)) return null
-    if (key !== 'nature') {
+    if (key !== 'nature' && key !== 'divine') {
       return <span className="skill-tree-link disabled">未开放</span>
     }
     return (
-      <button className="skill-tree-link" onClick={() => setModal('skillTree')}>
+      <button className="skill-tree-link" onClick={() => openSkillTree(key)}>
         技能树 →
       </button>
     )
@@ -3561,6 +3570,7 @@ const TREE_PIXELS: Record<string, string[]> = {
   star: ['000010000','000111000','111111111','011111110','001111100','011111110','011000110','000000000','000000000'],
   fire: ['000010000','000111000','001111100','001111100','011111110','011111110','001111100','000111000','000010000'],
   fire2: ['000010000','001111100','001111100','011111110','111111111','111111111','011111110','001111100','000010000'],
+  heal: ['000010000','000010000','000010000','011111110','011111110','000010000','000010000','000010000','000000000'],
 }
 
 function TreePix({ name }: { name: string }) {
@@ -3585,57 +3595,67 @@ function SkillTreeModal() {
   const data = useGame((s) => s.data)
   const setModal = useGame((s) => s.setModal)
   const learn = useGame((s) => s.learnTreeNode)
-  const [selected, setSelected] = useState('fireUnderstanding')
+  const tab = useGame((s) => s.skillTreeTab)
+  const tree = SKILL_TREES[tab]
+  const skill = data.skills[tab]
+  const progress = insightProgress(data, tab)
+  const learned = treeLearned(data, tab)
+  const [selected, setSelected] = useState(
+    tab === 'divine' ? 'healingBoost' : 'fireUnderstanding',
+  )
 
-  const learned = natureTreeLearned(data)
-  const earned = natureInsightEarned(data)
-  const spent = natureInsightSpent(data)
-  const left = natureInsightLeft(data)
-
-  const nodeById = new Map(NATURE_TREE.map((node) => [node.id, node]))
-  const sense = nodeById.get('sense')!
-  const stable = nodeById.get('stable')!
-  const fireUnderstanding = nodeById.get('fireUnderstanding')!
-  const burnPrinciple = nodeById.get('burnPrinciple')!
-  const fireAffinity = nodeById.get('fireAffinity')!
-  const combustion = nodeById.get('combustion')!
-  const enchant = nodeById.get('enchant')!
-
-  const right = (node: (typeof NATURE_TREE)[number]) => node.x + node.size / 2 + 4
-  const edgeLeft = (node: (typeof NATURE_TREE)[number]) => node.x - node.size / 2 - 4
+  const nodeById = new Map(tree.map((node) => [node.id, node]))
+  const right = (node: (typeof tree)[number]) => node.x + node.size / 2 + 4
+  const edgeLeft = (node: (typeof tree)[number]) => node.x - node.size / 2 - 4
   const edgeClass = (state: 'learned' | 'available' | 'locked') =>
     state === 'learned' ? 'learned' : state === 'available' ? 'available' : 'locked'
 
-  const edges = [
-    {
-      d: `M ${right(sense)} ${sense.y} H ${edgeLeft(stable)}`,
-      cls: edgeClass(natureNodeState(data, stable)),
-    },
-    {
-      d: `M ${(sense.x + stable.x) / 2} ${sense.y} V ${fireUnderstanding.y} H ${edgeLeft(fireUnderstanding)}`,
-      cls: edgeClass(natureNodeState(data, fireUnderstanding)),
-    },
-    {
-      d: `M ${right(fireUnderstanding)} ${fireUnderstanding.y} H ${edgeLeft(burnPrinciple)}`,
-      cls: edgeClass(natureNodeState(data, burnPrinciple)),
-    },
-    {
-      d: `M ${right(burnPrinciple)} ${burnPrinciple.y} H ${edgeLeft(fireAffinity)}`,
-      cls: edgeClass(natureNodeState(data, fireAffinity)),
-    },
-    {
-      d: `M ${right(fireAffinity)} ${fireAffinity.y} H ${edgeLeft(combustion)}`,
-      cls: edgeClass(natureNodeState(data, combustion)),
-    },
-    {
-      d: `M ${enchant.x} ${burnPrinciple.y} V ${enchant.y - enchant.size / 2}`,
-      cls: edgeClass(natureNodeState(data, enchant)),
-    },
-  ]
+  const edges: Array<{ d: string; cls: string }> = []
+  if (tab === 'nature') {
+    const sense = nodeById.get('sense')!
+    const stable = nodeById.get('stable')!
+    const fireUnderstanding = nodeById.get('fireUnderstanding')!
+    const burnPrinciple = nodeById.get('burnPrinciple')!
+    const fireAffinity = nodeById.get('fireAffinity')!
+    const combustion = nodeById.get('combustion')!
+    const enchant = nodeById.get('enchant')!
+    edges.push(
+      {
+        d: `M ${right(sense)} ${sense.y} H ${edgeLeft(stable)}`,
+        cls: edgeClass(treeNodeState(data, tab, stable)),
+      },
+      {
+        d: `M ${(sense.x + stable.x) / 2} ${sense.y} V ${fireUnderstanding.y} H ${edgeLeft(fireUnderstanding)}`,
+        cls: edgeClass(treeNodeState(data, tab, fireUnderstanding)),
+      },
+      {
+        d: `M ${right(fireUnderstanding)} ${fireUnderstanding.y} H ${edgeLeft(burnPrinciple)}`,
+        cls: edgeClass(treeNodeState(data, tab, burnPrinciple)),
+      },
+      {
+        d: `M ${right(burnPrinciple)} ${burnPrinciple.y} H ${edgeLeft(fireAffinity)}`,
+        cls: edgeClass(treeNodeState(data, tab, fireAffinity)),
+      },
+      {
+        d: `M ${right(fireAffinity)} ${fireAffinity.y} H ${edgeLeft(combustion)}`,
+        cls: edgeClass(treeNodeState(data, tab, combustion)),
+      },
+      {
+        d: `M ${enchant.x} ${burnPrinciple.y} V ${enchant.y - enchant.size / 2}`,
+        cls: edgeClass(treeNodeState(data, tab, enchant)),
+      },
+    )
+  } else {
+    const divineSense = nodeById.get('divineSense')!
+    const healingBoost = nodeById.get('healingBoost')!
+    edges.push({
+      d: `M ${right(divineSense)} ${divineSense.y} H ${edgeLeft(healingBoost)}`,
+      cls: edgeClass(treeNodeState(data, tab, healingBoost)),
+    })
+  }
 
-  const selectedNode = natureTreeNode(selected) ?? NATURE_TREE[0]
-  const selectedState = natureNodeState(data, selectedNode)
-  const selectedTierOk = data.skills.nature.tier >= selectedNode.minTier
+  const selectedNode = skillTreeNode(tab, selected) ?? tree[0]
+  const selectedState = treeNodeState(data, tab, selectedNode)
   const typeLabel =
     selectedNode.kind === 'foundation'
       ? '根基'
@@ -3645,16 +3665,30 @@ function SkillTreeModal() {
           ? '树解锁法术'
           : '理解'
   const stateLabel =
-    selectedState === 'learned' ? '已掌握' : selectedState === 'available' ? '可点' : '未解锁'
+    selectedState === 'learned'
+      ? '已掌握'
+      : selectedState === 'available'
+        ? '可解锁'
+        : '未解锁'
+  const branchLabel =
+    selectedNode.element === 'fire'
+      ? '火焰'
+      : selectedNode.element === 'divine'
+        ? '神圣'
+        : '通用'
 
-  const spellNode = (spell: { id: string; treeNode?: string }) => {
-    const bySpell = NATURE_TREE.find((node) => node.spellId === spell.id)
-    return bySpell ?? (spell.treeNode ? natureTreeNode(spell.treeNode) : undefined)
+  const spellNode = (spell: { id: string; treeNode?: string; boostNode?: string }) => {
+    const bySpell = tree.find((node) => node.spellId === spell.id)
+    return bySpell ?? (spell.treeNode ? skillTreeNode(tab, spell.treeNode) : undefined)
   }
 
   const relatedSpells = Object.values(SPELLS).filter((spell) => {
     const node = spellNode(spell)
-    return spell.treeNode === selectedNode.id || node?.id === selectedNode.id
+    return (
+      spell.treeNode === selectedNode.id ||
+      spell.boostNode === selectedNode.id ||
+      node?.id === selectedNode.id
+    )
   })
 
   let action: JSX.Element | null = null
@@ -3662,38 +3696,59 @@ function SkillTreeModal() {
     action = <span className="muted">已掌握</span>
   } else if (selectedState === 'available') {
     action =
-      left >= selectedNode.cost ? (
-        <button className="mini-btn" onClick={() => learn(selectedNode.id)}>
+      progress.left >= selectedNode.cost ? (
+        <button className="mini-btn" onClick={() => learn(tab, selectedNode.id)}>
           消耗 {selectedNode.cost} 理解点
         </button>
       ) : (
-        <span className="lack">理解点不足，还差 {selectedNode.cost - left} 点</span>
+        <span className="lack">
+          理解点不足（缺 {selectedNode.cost - progress.left} 点）
+        </span>
       )
-  } else if (!selectedTierOk) {
-    action = <span className="lack">自然系 {selectedNode.minTier} 级解锁</span>
   } else {
     const missing = selectedNode.reqs.find((id) => !learned.includes(id))
     action = (
       <span className="lack">
-        先点出 {natureTreeNode(missing ?? '')?.name ?? '前置节点'}
+        需解锁：{skillTreeNode(tab, missing ?? '')?.name ?? '前置节点'}
       </span>
     )
   }
 
-  const fireSpells = Object.values(SPELLS).filter((spell) => spell.element === '火')
+  const treeSpells = Object.values(SPELLS).filter((spell) =>
+    tab === 'nature' ? spell.element === '火' : spell.element === '神圣',
+  )
+  const skillLabel = SKILL_LABEL[tab]
 
   return (
-    <ModalShell title="技能树 · 自然系" wide onClose={() => setModal(null)}>
+    <ModalShell title={`技能树 · ${skillLabel}`} wide onClose={() => setModal(null)}>
       <div className="skill-tree-meta">
         <span>
-          自然系 <b>{tierName('nature', data.skills.nature.tier)}</b>
+          {skillLabel} <b>{tierName(tab, skill.tier)}</b>
         </span>
         <span>
-          理解点 <b className="gold">{left}</b> / 已获得 {earned} · 已用 {spent}
+          理解点 <b className="gold">{progress.left}</b> / 已获得 {progress.earned} · 已用{' '}
+          {progress.spent}
         </span>
         <span>
           已学法术 <b>{data.spells.length}</b>
         </span>
+      </div>
+
+      <div className="skill-tree-point-row">
+        <div className="skill-tree-point-top">
+          <span>
+            {progress.next === null
+              ? '已获得全部理解点'
+              : `距下一点 ${progress.remaining} 经验`}
+          </span>
+          <span>{progress.next === null ? '' : `${progress.prev} / ${progress.next}`}</span>
+        </div>
+        <div className="skill-tree-point-bar">
+          <div
+            className="skill-tree-point-fill"
+            style={{ width: `${progress.percent}%` }}
+          />
+        </div>
       </div>
 
       <div className="skill-tree-viewport">
@@ -3703,18 +3758,16 @@ function SkillTreeModal() {
               <path key={edge.d} d={edge.d} className={`skill-tree-edge ${edge.cls}`} />
             ))}
           </svg>
-          {NATURE_TREE.map((node) => {
-            const state = natureNodeState(data, node)
+          {tree.map((node) => {
+            const state = treeNodeState(data, tab, node)
             const isSelected = selected === node.id
             let sub = ''
             if (state === 'available' && node.cost > 0) {
               sub = `${node.cost} 点`
             } else if (state === 'locked') {
-              if (data.skills.nature.tier < node.minTier) {
-                sub = `需 ${node.minTier} 级`
-              } else {
-                const missing = node.reqs.find((id) => !learned.includes(id))
-                if (missing) sub = `需 ${natureTreeNode(missing)?.name ?? '前置'}`
+              const missing = node.reqs.find((id) => !learned.includes(id))
+              if (missing) {
+                sub = `需解锁 ${skillTreeNode(tab, missing)?.name ?? '前置'}`
               }
             }
             return (
@@ -3748,7 +3801,7 @@ function SkillTreeModal() {
         <div className="skill-tree-detail-head">
           <span className="skill-tree-detail-name">{selectedNode.name}</span>
           <span className="skill-tree-detail-type">
-            {typeLabel} · {selectedNode.element === 'fire' ? '火焰' : '通用'}
+            {typeLabel} · {branchLabel}
           </span>
           <span className="skill-tree-detail-state">{stateLabel}</span>
         </div>
@@ -3760,13 +3813,10 @@ function SkillTreeModal() {
             const ok = learned.includes(id)
             return (
               <span key={id} className={ok ? 'ok' : 'lack'}>
-                {ok ? '✓' : '✗'} {natureTreeNode(id)?.name}
+                {ok ? '✓' : '✗'} {skillTreeNode(tab, id)?.name}
               </span>
             )
           })}
-          <span className={selectedTierOk ? 'ok' : 'lack'}>
-            {selectedTierOk ? '✓' : '✗'} 自然系 {selectedNode.minTier} 级
-          </span>
         </div>
         <div className="skill-tree-req">
           关联法术：
@@ -3776,7 +3826,7 @@ function SkillTreeModal() {
                 .map((spell) => {
                   const known = data.spells.includes(spell.id)
                   const node = spellNode(spell)
-                  const nodeState = node ? natureNodeState(data, node) : 'locked'
+                  const nodeState = node ? treeNodeState(data, tab, node) : 'locked'
                   const tag = known
                     ? '已学'
                     : nodeState === 'available'
@@ -3791,12 +3841,14 @@ function SkillTreeModal() {
         <div className="skill-tree-action">{action}</div>
       </div>
 
-      <div className="skill-tree-section-title">法术 · 精通（火系）</div>
+      <div className="skill-tree-section-title">
+        法术 · 精通（{tab === 'nature' ? '火系' : '神圣系'}）
+      </div>
       <div className="skill-tree-spell-grid">
-        {fireSpells.map((spell) => {
+        {treeSpells.map((spell) => {
           const known = data.spells.includes(spell.id)
           const node = spellNode(spell)
-          const nodeState = node ? natureNodeState(data, node) : 'locked'
+          const nodeState = node ? treeNodeState(data, tab, node) : 'locked'
           const available = !known && nodeState === 'available'
           const mastery = data.spellMastery[spell.id] ?? { level: 0, exp: 0 }
           const next = mastery.level < 3 ? SPELL_MASTERY_REQ[mastery.level] : null
@@ -3806,12 +3858,24 @@ function SkillTreeModal() {
           return (
             <div
               key={spell.id}
-              className={`skill-tree-spell ${known ? 'learned' : available ? 'available' : 'locked'}`}
+              className={`skill-tree-spell ${
+                known ? 'learned' : available ? 'available' : 'locked'
+              }`}
               title={spell.desc}
             >
               {spell.enchant && <span className="skill-tree-tag">树</span>}
-              <span className="skill-tree-spell-icon">
-                <TreePix name={spell.element === '火' ? 'fire' : (node?.icon ?? 'fire')} />
+              <span
+                className={`skill-tree-spell-icon${tab === 'divine' ? ' divine' : ''}`}
+              >
+                <TreePix
+                  name={
+                    spell.id === 'heal'
+                      ? 'heal'
+                      : spell.element === '火'
+                        ? 'fire'
+                        : (node?.icon ?? 'fire')
+                  }
+                />
               </span>
               <span className="skill-tree-spell-name">{spell.name}</span>
               {known ? (
@@ -3834,7 +3898,9 @@ function SkillTreeModal() {
       </div>
 
       <p className="hint">
-        技能树只列出树内解锁的法术；火球术仍来自藏书阁。精通目前只记录经验，不提供额外效果。
+        {tab === 'nature'
+          ? '技能树只列出树内解锁的法术；火球术仍来自藏书阁。精通目前只记录经验，不提供额外效果。'
+          : '治疗术是开局就会的基础法术；精通目前只记录经验，不提供额外效果。'}
       </p>
     </ModalShell>
   )

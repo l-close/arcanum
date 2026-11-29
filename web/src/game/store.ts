@@ -322,7 +322,14 @@ import {
   prepExp,
 } from './changming'
 import type { ChangmingEffects } from './changming'
-import { NATURE_TREE, natureTreeNode } from './content/skillTree'
+import {
+  INSIGHT_THRESHOLDS,
+  SKILL_TREES,
+  SKILL_TREE_ROOT,
+  skillTreeNode,
+  type SkillTreeId,
+  type SkillTreeNode,
+} from './content/skillTree'
 
 function makeSkills(): Record<SkillKey, Skill> {
   return {
@@ -338,42 +345,96 @@ function makeSkills(): Record<SkillKey, Skill> {
   }
 }
 
-const NATURE_TREE_ID = 'nature'
 export const SPELL_MASTERY_REQ = [10, 30, 60]
 
-export function natureTreeLearned(data: GameData): string[] {
-  const learned = data.skillTrees?.[NATURE_TREE_ID] ?? []
-  return learned.includes('sense') ? learned : ['sense', ...learned]
+/** 每次施放治疗术获得的神圣系经验。 */
+export const DIVINE_HEAL_EXP = 10
+
+export function treeLearned(data: GameData, treeId: SkillTreeId): string[] {
+  const root = SKILL_TREE_ROOT[treeId]
+  const learned = data.skillTrees?.[treeId] ?? []
+  return learned.includes(root) ? learned : [root, ...learned]
 }
 
-export function natureInsightEarned(data: GameData): number {
-  const coursePoint = (data.courseMastery['y1_nature'] ?? 0) >= 100 ? 1 : 0
-  return Math.max(0, data.skills.nature.tier) + coursePoint
+export function cumulativeSkillExp(skill: Skill): number {
+  let total = 0
+  for (let i = 0; i < skill.tier; i += 1) total += TIER_REQ[i] ?? 0
+  return total + skill.exp
 }
 
-export function natureInsightSpent(data: GameData): number {
-  return natureTreeLearned(data).reduce(
-    (sum, id) => sum + (natureTreeNode(id)?.cost ?? 0),
+export function insightExpPoints(cumulative: number): number {
+  return INSIGHT_THRESHOLDS.filter((threshold) => cumulative >= threshold).length
+}
+
+export function treeInsightEarned(data: GameData, treeId: SkillTreeId): number {
+  const expPoints = insightExpPoints(cumulativeSkillExp(data.skills[treeId]))
+  const coursePoint =
+    treeId === 'nature' && (data.courseMastery['y1_nature'] ?? 0) >= 100 ? 1 : 0
+  return expPoints + coursePoint
+}
+
+export function treeInsightSpent(data: GameData, treeId: SkillTreeId): number {
+  return treeLearned(data, treeId).reduce(
+    (sum, id) => sum + (skillTreeNode(treeId, id)?.cost ?? 0),
     0,
   )
 }
 
-export function natureInsightLeft(data: GameData): number {
-  return Math.max(0, natureInsightEarned(data) - natureInsightSpent(data))
+export function treeInsightLeft(data: GameData, treeId: SkillTreeId): number {
+  return Math.max(0, treeInsightEarned(data, treeId) - treeInsightSpent(data, treeId))
+}
+
+export function hasTreeNode(data: GameData, treeId: SkillTreeId, id: string): boolean {
+  return treeLearned(data, treeId).includes(id)
+}
+
+export function treeNodeState(
+  data: GameData,
+  treeId: SkillTreeId,
+  node: SkillTreeNode,
+): 'learned' | 'available' | 'locked' {
+  if (hasTreeNode(data, treeId, node.id)) return 'learned'
+  const reqsOk = node.reqs.every((id) => hasTreeNode(data, treeId, id))
+  return reqsOk ? 'available' : 'locked'
+}
+
+export type InsightProgress = {
+  earned: number
+  spent: number
+  left: number
+  cumulative: number
+  next: number | null
+  prev: number
+  remaining: number
+  percent: number
+}
+
+export function insightProgress(data: GameData, treeId: SkillTreeId): InsightProgress {
+  const cumulative = cumulativeSkillExp(data.skills[treeId])
+  const expPoints = insightExpPoints(cumulative)
+  const earned = treeInsightEarned(data, treeId)
+  const spent = treeInsightSpent(data, treeId)
+  const next = INSIGHT_THRESHOLDS[expPoints] ?? null
+  const prev = expPoints > 0 ? INSIGHT_THRESHOLDS[expPoints - 1] : 0
+  const remaining = next === null ? 0 : Math.max(0, next - cumulative)
+  const percent =
+    next === null
+      ? 100
+      : Math.min(100, Math.max(0, ((cumulative - prev) / (next - prev)) * 100))
+  return {
+    earned,
+    spent,
+    left: Math.max(0, earned - spent),
+    cumulative,
+    next,
+    prev,
+    remaining,
+    percent,
+  }
 }
 
 export function hasNatureNode(data: GameData, id: string): boolean {
-  return natureTreeLearned(data).includes(id)
-}
-
-export function natureNodeState(
-  data: GameData,
-  node: (typeof NATURE_TREE)[number],
-): 'learned' | 'available' | 'locked' {
-  if (hasNatureNode(data, node.id)) return 'learned'
-  const reqsOk = node.reqs.every((id) => hasNatureNode(data, id))
-  const tierOk = data.skills.nature.tier >= node.minTier
-  return reqsOk && tierOk ? 'available' : 'locked'
+  return hasTreeNode(data, 'nature', id)
 }
 
 /** 法术稳定后的实际魔力消耗。 */
@@ -385,9 +446,14 @@ export function spellManaCost(data: GameData, spell: { mana: number }): number {
 export function treeSpellBonus(data: GameData, spell: { element: string }): number {
   if (spell.element !== '火') return 0
   let bonus = 0
-  if (hasNatureNode(data, 'fireUnderstanding')) bonus += 1
-  if (hasNatureNode(data, 'fireAffinity')) bonus += 2
+  if (hasNatureNode(data, 'fireUnderstanding')) bonus += 2
+  if (hasNatureNode(data, 'fireAffinity')) bonus += 3
   return bonus
+}
+
+/** 治疗术的实际治疗量。 */
+export function healAmount(data: GameData): number {
+  return 15 + (hasTreeNode(data, 'divine', 'healingBoost') ? 3 : 0)
 }
 
 export function addSpellMastery(data: GameData, spellId: string, amount: number): void {
@@ -423,9 +489,9 @@ export function freshData(): GameData {
     mood: 80,
     mana: 50,
     hp: 60,
-    spells: [],
+    spells: ['heal'],
     skills: makeSkills(),
-    skillTrees: { nature: ['sense'] },
+    skillTrees: { nature: ['sense'], divine: ['divineSense'] },
     spellMastery: {},
     affinity: {},
     familiarity: {},
@@ -609,12 +675,17 @@ export function normalizeData(raw: GameData): GameData {
     spirit: raw.spirit ?? maxSpirit(skills.will.tier),
     mood: raw.mood ?? (legacyStress !== undefined ? 100 - legacyStress : 80),
     hp: clamp(raw.hp ?? hpMax, 0, hpMax),
-    spells: raw.spells ?? [],
+    spells: (raw.spells ?? []).includes('heal')
+      ? raw.spells
+      : [...(raw.spells ?? []), 'heal'],
     skillTrees: {
       ...(raw.skillTrees ?? {}),
       nature: raw.skillTrees?.nature?.includes('sense')
         ? raw.skillTrees.nature
         : ['sense', ...(raw.skillTrees?.nature ?? [])],
+      divine: raw.skillTrees?.divine?.includes('divineSense')
+        ? raw.skillTrees.divine
+        : ['divineSense', ...(raw.skillTrees?.divine ?? [])],
     },
     spellMastery: raw.spellMastery ?? {},
     affinity: raw.affinity ?? {},
@@ -1479,6 +1550,7 @@ type Store = {
   data: GameData
   sidebarOpen: boolean
   modal: Modal
+  skillTreeTab: SkillTreeId
   titlePanel: TitlePanel
   message: string
   savesRev: number
@@ -1501,7 +1573,8 @@ type Store = {
   continueGame: () => boolean
   toggleSidebar: () => void
   setModal: (m: Modal) => void
-  learnTreeNode: (id: string) => void
+  openSkillTree: (treeId: SkillTreeId) => void
+  learnTreeNode: (treeId: SkillTreeId, id: string) => void
   setTitlePanel: (p: TitlePanel) => void
   clearNotice: () => void
   clearMessage: () => void
@@ -1869,6 +1942,7 @@ export const useGame = create<Store>((set, get) => {
     data: freshData(),
     sidebarOpen: typeof window !== 'undefined' ? window.innerWidth > 860 : true,
     modal: null,
+    skillTreeTab: 'nature',
     titlePanel: null,
     message: '',
     savesRev: 0,
@@ -1941,29 +2015,26 @@ export const useGame = create<Store>((set, get) => {
     },
     toggleSidebar: () => set({ sidebarOpen: !get().sidebarOpen }),
     setModal: (modal) => set({ modal }),
-    learnTreeNode: (id) => {
+    openSkillTree: (treeId) => set({ skillTreeTab: treeId, modal: 'skillTree' }),
+    learnTreeNode: (treeId, id) => {
       const { data } = get()
-      const node = natureTreeNode(id)
+      const node = skillTreeNode(treeId, id)
       if (!node) return
-      if (hasNatureNode(data, id)) return
-      const missing = node.reqs.find((req) => !hasNatureNode(data, req))
+      if (hasTreeNode(data, treeId, id)) return
+      const missing = node.reqs.find((req) => !hasTreeNode(data, treeId, req))
       if (missing) {
-        set({ message: `先点出${natureTreeNode(missing)?.name ?? '前置节点'}。` })
+        set({ message: `需解锁${skillTreeNode(treeId, missing)?.name ?? '前置节点'}。` })
         return
       }
-      if (data.skills.nature.tier < node.minTier) {
-        set({ message: `需要自然系 ${node.minTier} 级。` })
-        return
-      }
-      const left = natureInsightLeft(data)
+      const left = treeInsightLeft(data, treeId)
       if (left < node.cost) {
-        set({ message: `理解点不足，还差 ${node.cost - left} 点。` })
+        set({ message: `理解点不足（缺 ${node.cost - left} 点）。` })
         return
       }
       const next = structuredClone(data)
       next.skillTrees = {
         ...next.skillTrees,
-        nature: [...natureTreeLearned(next), id],
+        [treeId]: [...treeLearned(next, treeId), id],
       }
       if (node.spellId && !next.spells.includes(node.spellId)) {
         next.spells.push(node.spellId)
@@ -2561,11 +2632,30 @@ export const useGame = create<Store>((set, get) => {
           }
           if (nextData === data) nextData = structuredClone(data)
           addSpellMastery(nextData, spell.id, 1)
-          if (!b.usedSkills.includes('nature')) b.usedSkills = [...b.usedSkills, 'nature']
 
-          if (spell.enchant) {
+          if (spell.heal) {
+            const max = maxHp(nextData.skills.physique.tier)
+            const amount = Math.min(healAmount(nextData), max - b.playerHp)
+            b.playerHp = Math.min(max, b.playerHp + amount)
+            addExp(nextData, 'divine', DIVINE_HEAL_EXP)
+            if (!b.usedSkills.includes('divine')) {
+              b.usedSkills = [...b.usedSkills, 'divine']
+            }
+            b.actions += 1
+            b.playerGauge = 0
+            b.casting = null
+            battleLog(b, `你念出${spell.name}，恢复了 ${amount} 点生命。神圣系经验 +${DIVINE_HEAL_EXP}。`)
+            if (settlePlayerAfterAction(b, max)) {
+              set({ battle: b, data: nextData })
+              return
+            }
+            b.phase = 'filling'
+          } else if (spell.enchant) {
             const mainHand = nextData.equipment.mainHand
             const weapon = mainHand ? ITEMS[mainHand] : null
+            if (!b.usedSkills.includes('nature')) {
+              b.usedSkills = [...b.usedSkills, 'nature']
+            }
             if (weapon && !weapon.medium) {
               b.weaponEnchant = { spellId: spell.id, weaponId: mainHand ?? '', ticksLeft: 200 }
               battleLog(b, `你为${weapon.name}附上${spell.name}。`)
@@ -2581,7 +2671,6 @@ export const useGame = create<Store>((set, get) => {
           } else {
             const [min, max] = spellDamageRange(
               spell,
-              nextData.skills.nature.tier,
               enemy.resist,
               gearStat(nextData, 'spellPower') +
                 (anySlotHasRune(nextData, ['mainHand', 'accessory'], 'spell') ? 1 : 0) +
@@ -2589,6 +2678,9 @@ export const useGame = create<Store>((set, get) => {
             )
             const dmg = randInt(min, max)
             b.enemyHp = Math.max(0, b.enemyHp - dmg)
+            if (!b.usedSkills.includes('nature')) {
+              b.usedSkills = [...b.usedSkills, 'nature']
+            }
             b.actions += 1
             b.playerGauge = 0
             b.casting = null
@@ -2736,8 +2828,12 @@ export const useGame = create<Store>((set, get) => {
           set({ message: '需要装备冷兵器。' })
           return
         }
-      } else if (!weapon?.medium) {
+      } else if (!spell.heal && !weapon?.medium) {
         set({ message: '需要主手装备施法媒介。' })
+        return
+      }
+      if (spell.heal && battle.playerHp >= maxHp(data.skills.physique.tier)) {
+        set({ message: '生命已满。' })
         return
       }
       const cost = spellManaCost(data, spell)
