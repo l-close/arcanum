@@ -366,6 +366,9 @@ export function validateContent(): ContentIssue[] {
         error('spells', `${spell.id}: mastery.gain 必须大于 0`)
       }
     }
+    if (spell.haste && (spell.haste.pct <= 0 || spell.haste.ticks <= 0)) {
+      error('spells', `${spell.id}: haste 必须为正`)
+    }
   }
 
   for (const [loc, stock] of Object.entries(SHOP_STOCKS)) {

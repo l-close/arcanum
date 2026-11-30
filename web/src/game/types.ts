@@ -255,6 +255,8 @@ export type BattleState = {
   playerPoison?: { stacks: number; ticksLeft: number } | null
   playerBleed?: { stacks: number } | null
   playerRegen?: { stacks: number } | null
+  /** 疾风等自身加速增益。 */
+  playerHaste?: { pct: number; ticksLeft: number } | null
   /** 敌人身上的再生层数。 */
   enemyRegen?: { stacks: number } | null
   /** 是否已经完成过形态转换。 */

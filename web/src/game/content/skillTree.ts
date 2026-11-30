@@ -2,7 +2,7 @@
 
 export type SkillTreeId = 'nature' | 'divine'
 
-export type SkillTreeElement = 'root' | 'fire' | 'divine'
+export type SkillTreeElement = 'root' | 'fire' | 'wind' | 'divine'
 
 export type SkillTreeNodeKind = 'foundation' | 'core' | 'insight' | 'spell'
 
@@ -122,6 +122,46 @@ export const NATURE_TREE: SkillTreeNode[] = [
     x: 340,
     y: 340,
     size: 44,
+  },
+  {
+    id: 'windGust',
+    name: '风势',
+    kind: 'insight',
+    element: 'wind',
+    icon: 'wind',
+    cost: 1,
+    reqs: ['sense'],
+    effect: '行动条充能 +3%。',
+    x: 190,
+    y: 260,
+    size: 42,
+  },
+  {
+    id: 'windHaste',
+    name: '疾风',
+    kind: 'spell',
+    element: 'wind',
+    icon: 'wind',
+    cost: 1,
+    reqs: ['windGust'],
+    effect: '6 魔力 · 吟唱 0.8 秒 · 自身；12 秒内行动条充能 +30%；不需要施法媒介。',
+    spellId: 'wind_haste',
+    x: 240,
+    y: 340,
+    size: 44,
+  },
+  {
+    id: 'windPressure',
+    name: '风压',
+    kind: 'insight',
+    element: 'wind',
+    icon: 'wind2',
+    cost: 1,
+    reqs: ['windHaste'],
+    effect: '疾风期间，敌方行动条充能 -10%。',
+    x: 350,
+    y: 340,
+    size: 42,
   },
 ]
 

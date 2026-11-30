@@ -461,6 +461,20 @@ export function spellMasteryEnchantTicks(
   return baseTicks + (spellId === 'flame_blade' && spellMasteryLevel(data, spellId) >= 2 ? 40 : 0)
 }
 
+/** 自身增益的精通 II 持续时间加成，单位 tick。 */
+export function spellHasteTicks(
+  data: GameData,
+  spellId: string,
+  baseTicks: number,
+): number {
+  return baseTicks + (spellId === 'wind_haste' && spellMasteryLevel(data, spellId) >= 2 ? 40 : 0)
+}
+
+/** 疾风精通 III 的施放即时行动条。 */
+export function spellHasteInstant(data: GameData, spellId: string): number {
+  return spellId === 'wind_haste' && spellMasteryLevel(data, spellId) >= 3 ? 20 : 0
+}
+
 /** 法术稳定与法术精通 I 后的实际魔力消耗。 */
 export function spellManaCost(data: GameData, spell: { id: string; mana: number }): number {
   const reduction =
@@ -2585,8 +2599,18 @@ export const useGame = create<Store>((set, get) => {
         ...battle,
         log: [...battle.log],
         casting: battle.casting ? { ...battle.casting } : null,
+        playerHaste: battle.playerHaste ? { ...battle.playerHaste } : null,
       }
       b.elapsedTicks += 1
+      const hasteActive = !!b.playerHaste && b.playerHaste.ticksLeft > 0
+      const hastePct = b.playerHaste?.pct ?? 0
+      if (b.playerHaste) {
+        b.playerHaste.ticksLeft -= 1
+        if (b.playerHaste.ticksLeft <= 0) {
+          b.playerHaste = null
+          battleLog(b, '疾风消散。')
+        }
+      }
       let nextData = data
 
       if (b.phase === 'filling') {
@@ -2594,10 +2618,17 @@ export const useGame = create<Store>((set, get) => {
         const swift = combatBuffActive(data.combatBuffs, 'swift', now)
         const swiftRune = anySlotHasRune(data, ['armor', 'offHand', 'accessory', 'feet'], 'swift')
         const speedBonus =
-          (swift ? 0.05 : 0) + (swiftRune ? 0.05 : 0) + gearStat(data, 'speedPct') / 100
+          (swift ? 0.05 : 0) +
+          (swiftRune ? 0.05 : 0) +
+          gearStat(data, 'speedPct') / 100 +
+          (hasNatureNode(nextData, 'windGust') ? 0.03 : 0) +
+          (hasteActive ? hastePct : 0)
         b.playerGauge = Math.min(100, b.playerGauge + 4 * Math.max(0.5, 1 + speedBonus))
       }
-      if (enemy.speed > 0) b.enemyGauge = Math.min(100, b.enemyGauge + enemy.speed)
+      if (enemy.speed > 0) {
+        const pressure = hasteActive && hasNatureNode(nextData, 'windPressure')
+        b.enemyGauge = Math.min(100, b.enemyGauge + enemy.speed * (pressure ? 0.9 : 1))
+      }
 
       if (b.enemyBurn && b.enemyBurn.stacks > 0) {
         if (b.elapsedTicks % 10 === 0) {
@@ -2637,10 +2668,11 @@ export const useGame = create<Store>((set, get) => {
         } else {
           const step = 100 / Math.max(1, spell.castTicks)
           b.casting.progress = Math.min(100, b.casting.progress + step)
+          const castCost = spellManaCost(nextData, spell)
           const targetDrained =
             b.casting.progress >= 100
-              ? spell.mana
-              : Math.floor((spell.mana * b.casting.progress) / 100)
+              ? castCost
+              : Math.floor((castCost * b.casting.progress) / 100)
           const delta = Math.max(0, targetDrained - b.casting.manaDrained)
           if (delta > 0) {
             nextData = structuredClone(data)
@@ -2669,7 +2701,25 @@ export const useGame = create<Store>((set, get) => {
           if (nextData === data) nextData = structuredClone(data)
           addSpellMastery(nextData, spell.id, spell.mastery?.gain ?? 1)
 
-          if (spell.heal) {
+          if (spell.haste) {
+            if (!b.usedSkills.includes('nature')) {
+              b.usedSkills = [...b.usedSkills, 'nature']
+            }
+            const ticks = spellHasteTicks(nextData, spell.id, spell.haste.ticks)
+            b.playerHaste = { pct: spell.haste.pct, ticksLeft: ticks }
+            b.actions += 1
+            b.playerGauge = spellHasteInstant(nextData, spell.id)
+            b.casting = null
+            battleLog(
+              b,
+              `你念出${spell.name}，行动条充能 +${Math.round(spell.haste.pct * 100)}%（${ticks / 10} 秒）。`,
+            )
+            if (settlePlayerAfterAction(b, maxHp(nextData.skills.physique.tier))) {
+              set({ battle: b, data: nextData })
+              return
+            }
+            b.phase = 'filling'
+          } else if (spell.heal) {
             const max = maxHp(nextData.skills.physique.tier)
             const amount = Math.min(healAmount(nextData), max - b.playerHp)
             b.playerHp = Math.min(max, b.playerHp + amount)
@@ -2885,12 +2935,16 @@ export const useGame = create<Store>((set, get) => {
           set({ message: '需要装备冷兵器。' })
           return
         }
-      } else if (!spell.heal && !weapon?.medium) {
+      } else if (!spell.heal && !spell.haste && !weapon?.medium) {
         set({ message: '需要主手装备施法媒介。' })
         return
       }
       if (spell.heal && battle.playerHp >= maxHp(data.skills.physique.tier)) {
         set({ message: '生命已满。' })
+        return
+      }
+      if (spell.haste && battle.playerHaste && battle.playerHaste.ticksLeft > 0) {
+        set({ message: '疾风仍在生效。' })
         return
       }
       const cost = spellManaCost(data, spell)

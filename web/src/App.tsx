@@ -3,6 +3,7 @@ import {
   healAmount,
   insightProgress,
   SPELL_MASTERY_REQ,
+  spellHasteTicks,
   spellMasteryDamageBonus,
   spellMasteryEnchantTicks,
   spellMasteryLevel,
@@ -797,13 +798,18 @@ function BattleView() {
     .map((id) => SPELLS[id])
     .filter((spell): spell is NonNullable<typeof spell> => !!spell)
   const spellWeaponOk = (spell: NonNullable<(typeof battleSpells)[number]>) =>
-    spell.enchant ? !!weapon && !weapon.medium : spell.heal ? true : hasMedium
+    spell.enchant
+      ? !!weapon && !weapon.medium
+      : spell.heal || spell.haste
+        ? true
+        : hasMedium
   const spellCanCast = (spell: NonNullable<(typeof battleSpells)[number]>) =>
     spellWeaponOk(spell) &&
     data.mana >= spellManaCost(data, spell) &&
-    !(spell.heal && battle.playerHp >= hpMax)
+    !(spell.heal && battle.playerHp >= hpMax) &&
+    !(spell.haste && battle.playerHaste && battle.playerHaste.ticksLeft > 0)
   const spellRange = (spell: NonNullable<(typeof battleSpells)[number]>) =>
-    spell.enchant || spell.heal
+    spell.enchant || spell.heal || spell.haste
       ? null
       : spellDamageRange(
           spell,
@@ -848,7 +854,9 @@ function BattleView() {
       ? '尚未学会法术'
       : battleSpells.some((spell) => spellCanCast(spell))
         ? '选择一个法术'
-        : '当前无法施放'
+        : battle.playerHaste
+          ? '疾风生效中'
+          : '当前无法施放'
   const phaseLabel =
     battle.phase === 'player'
       ? '可以行动'
@@ -882,6 +890,14 @@ function BattleView() {
   }
   if (battle.playerBleed) playerStatusParts.push(`流血 ${battle.playerBleed.stacks} 层`)
   if (battle.playerRegen) playerStatusParts.push(`再生 ${battle.playerRegen.stacks} 层`)
+  if (battle.playerHaste) {
+    playerStatusParts.push(
+      `疾风 行动条 +${Math.round(battle.playerHaste.pct * 100)}%（${Math.max(
+        1,
+        Math.ceil(battle.playerHaste.ticksLeft / 10),
+      )} 秒）`,
+    )
+  }
   if (battle.weaponEnchant) {
     playerStatusParts.push(
       `燃刃 ${Math.max(1, Math.ceil(battle.weaponEnchant.ticksLeft / 10))} 秒`,
@@ -1070,15 +1086,20 @@ function BattleView() {
             const masteryLabel = masteryLv > 0 && spell.mastery
               ? ` · 精通 ${['', 'I', 'II', 'III'][masteryLv]}（${spell.mastery.short[masteryLv - 1]}）`
               : ''
-            const reason = spell.heal && battle.playerHp >= hpMax
-              ? '生命已满'
-              : !spellWeaponOk(spell)
-                ? spell.enchant
-                  ? '需要冷兵器'
-                  : '需要施法媒介'
-                : data.mana < cost
-                  ? '魔力不足'
-                  : ''
+            const hasteTicks = spell.haste
+              ? spellHasteTicks(data, spell.id, spell.haste.ticks)
+              : 0
+            const reason = spell.haste && battle.playerHaste && battle.playerHaste.ticksLeft > 0
+              ? `疾风生效中（${Math.ceil(battle.playerHaste.ticksLeft / 10)} 秒）`
+              : spell.heal && battle.playerHp >= hpMax
+                ? '生命已满'
+                : !spellWeaponOk(spell)
+                  ? spell.enchant
+                    ? '需要冷兵器'
+                    : '需要施法媒介'
+                  : data.mana < cost
+                    ? '魔力不足'
+                    : ''
             return (
               <button
                 key={spell.id}
@@ -1093,9 +1114,11 @@ function BattleView() {
                     ? `附魔 ${spellMasteryEnchantTicks(data, spell.id, 200) / 10} 秒`
                     : spell.heal
                       ? `恢复 ${healAmount(data)} 生命`
-                      : range
-                        ? rangeText(range)
-                        : ''}
+                      : spell.haste
+                        ? `行动条 +${Math.round(spell.haste.pct * 100)}% · ${hasteTicks / 10} 秒`
+                        : range
+                          ? rangeText(range)
+                          : ''}
                   {masteryLabel}
                   {reason ? ` · ${reason}` : ''}
                 </small>
@@ -3468,7 +3491,10 @@ function StatsModal() {
       return <span className="skill-tree-link disabled">未开放</span>
     }
     return (
-      <button className="skill-tree-link" onClick={() => openSkillTree(key)}>
+      <button
+        className={`skill-tree-link ${key === 'divine' ? 'divine' : 'nature'}`}
+        onClick={() => openSkillTree(key)}
+      >
         技能树 →
       </button>
     )
@@ -3581,6 +3607,8 @@ const TREE_PIXELS: Record<string, string[]> = {
   fire: ['000010000','000111000','001111100','001111100','011111110','011111110','001111100','000111000','000010000'],
   fire2: ['000010000','001111100','001111100','011111110','111111111','111111111','011111110','001111100','000010000'],
   heal: ['000010000','000010000','000010000','011111110','011111110','000010000','000010000','000010000','000000000'],
+  wind: ['000111100','001000010','000001100','000110000','001000000','000001000','001110000','010000000','011111100'],
+  wind2: ['011100000','000010000','000110000','001000000','011111000','000001000','000110000','001000000','011100000'],
 }
 
 function TreePix({ name }: { name: string }) {
@@ -3610,10 +3638,15 @@ function SkillTreeScreen() {
   const skill = data.skills[tab]
   const progress = insightProgress(data, tab)
   const learned = treeLearned(data, tab)
+  const [selectedElement, setSelectedElement] = useState<'fire' | 'wind'>('fire')
   const [selected, setSelected] = useState(
     tab === 'divine' ? 'healingBoost' : 'fireUnderstanding',
   )
   const [selectedSpell, setSelectedSpell] = useState<string | null>(null)
+  const displayTree =
+    tab === 'nature'
+      ? tree.filter((node) => node.element === 'root' || node.element === selectedElement)
+      : tree
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow
@@ -3641,37 +3674,58 @@ function SkillTreeScreen() {
   if (tab === 'nature') {
     const sense = nodeById.get('sense')!
     const stable = nodeById.get('stable')!
-    const fireUnderstanding = nodeById.get('fireUnderstanding')!
-    const burnPrinciple = nodeById.get('burnPrinciple')!
-    const fireAffinity = nodeById.get('fireAffinity')!
-    const combustion = nodeById.get('combustion')!
-    const enchant = nodeById.get('enchant')!
-    edges.push(
-      {
-        d: `M ${right(sense)} ${sense.y} H ${edgeLeft(stable)}`,
-        cls: edgeClass(treeNodeState(data, tab, stable)),
-      },
-      {
-        d: `M ${(sense.x + stable.x) / 2} ${sense.y} V ${fireUnderstanding.y} H ${edgeLeft(fireUnderstanding)}`,
-        cls: edgeClass(treeNodeState(data, tab, fireUnderstanding)),
-      },
-      {
-        d: `M ${right(fireUnderstanding)} ${fireUnderstanding.y} H ${edgeLeft(burnPrinciple)}`,
-        cls: edgeClass(treeNodeState(data, tab, burnPrinciple)),
-      },
-      {
-        d: `M ${right(burnPrinciple)} ${burnPrinciple.y} H ${edgeLeft(fireAffinity)}`,
-        cls: edgeClass(treeNodeState(data, tab, fireAffinity)),
-      },
-      {
-        d: `M ${right(fireAffinity)} ${fireAffinity.y} H ${edgeLeft(combustion)}`,
-        cls: edgeClass(treeNodeState(data, tab, combustion)),
-      },
-      {
-        d: `M ${enchant.x} ${burnPrinciple.y} V ${enchant.y - enchant.size / 2}`,
-        cls: edgeClass(treeNodeState(data, tab, enchant)),
-      },
-    )
+    const bendX = (sense.x + stable.x) / 2
+    edges.push({
+      d: `M ${right(sense)} ${sense.y} H ${edgeLeft(stable)}`,
+      cls: edgeClass(treeNodeState(data, tab, stable)),
+    })
+    if (selectedElement === 'fire') {
+      const fireUnderstanding = nodeById.get('fireUnderstanding')!
+      const burnPrinciple = nodeById.get('burnPrinciple')!
+      const fireAffinity = nodeById.get('fireAffinity')!
+      const combustion = nodeById.get('combustion')!
+      const enchant = nodeById.get('enchant')!
+      edges.push(
+        {
+          d: `M ${bendX} ${sense.y} V ${fireUnderstanding.y} H ${edgeLeft(fireUnderstanding)}`,
+          cls: edgeClass(treeNodeState(data, tab, fireUnderstanding)),
+        },
+        {
+          d: `M ${right(fireUnderstanding)} ${fireUnderstanding.y} H ${edgeLeft(burnPrinciple)}`,
+          cls: edgeClass(treeNodeState(data, tab, burnPrinciple)),
+        },
+        {
+          d: `M ${right(burnPrinciple)} ${burnPrinciple.y} H ${edgeLeft(fireAffinity)}`,
+          cls: edgeClass(treeNodeState(data, tab, fireAffinity)),
+        },
+        {
+          d: `M ${right(fireAffinity)} ${fireAffinity.y} H ${edgeLeft(combustion)}`,
+          cls: edgeClass(treeNodeState(data, tab, combustion)),
+        },
+        {
+          d: `M ${enchant.x} ${burnPrinciple.y} V ${enchant.y - enchant.size / 2}`,
+          cls: edgeClass(treeNodeState(data, tab, enchant)),
+        },
+      )
+    } else {
+      const windGust = nodeById.get('windGust')!
+      const windHaste = nodeById.get('windHaste')!
+      const windPressure = nodeById.get('windPressure')!
+      edges.push(
+        {
+          d: `M ${bendX} ${sense.y} V ${windGust.y} H ${edgeLeft(windGust)}`,
+          cls: edgeClass(treeNodeState(data, tab, windGust)),
+        },
+        {
+          d: `M ${windGust.x} ${windGust.y + windGust.size / 2} V ${windHaste.y - windHaste.size / 2} H ${edgeLeft(windHaste)}`,
+          cls: edgeClass(treeNodeState(data, tab, windHaste)),
+        },
+        {
+          d: `M ${right(windHaste)} ${windHaste.y} H ${edgeLeft(windPressure)}`,
+          cls: edgeClass(treeNodeState(data, tab, windPressure)),
+        },
+      )
+    }
   } else {
     const divineSense = nodeById.get('divineSense')!
     const healingBoost = nodeById.get('healingBoost')!
@@ -3682,7 +3736,7 @@ function SkillTreeScreen() {
     })
   }
 
-  const selectedNode = skillTreeNode(tab, selected) ?? tree[0]
+  const selectedNode = displayTree.find((node) => node.id === selected) ?? displayTree[0]
   const selectedState = treeNodeState(data, tab, selectedNode)
   const typeLabel =
     selectedNode.kind === 'foundation'
@@ -3701,9 +3755,11 @@ function SkillTreeScreen() {
   const branchLabel =
     selectedNode.element === 'fire'
       ? '火焰'
-      : selectedNode.element === 'divine'
-        ? '神圣'
-        : '通用'
+      : selectedNode.element === 'wind'
+        ? '风'
+        : selectedNode.element === 'divine'
+          ? '神圣'
+          : '通用'
 
   const spellNode = (spell: { id: string; treeNode?: string; boostNode?: string }) => {
     const bySpell = tree.find((node) => node.spellId === spell.id)
@@ -3743,7 +3799,9 @@ function SkillTreeScreen() {
   }
 
   const treeSpells = Object.values(SPELLS).filter((spell) =>
-    tab === 'nature' ? spell.element === '火' : spell.element === '神圣',
+    tab === 'nature'
+      ? spell.element === (selectedElement === 'wind' ? '风' : '火')
+      : spell.element === '神圣',
   )
   const skillLabel = SKILL_LABEL[tab]
   const selectedSpellDef = selectedSpell ? SPELLS[selectedSpell] : null
@@ -3765,7 +3823,7 @@ function SkillTreeScreen() {
 
   return (
     <div
-      className="skill-screen"
+      className={`skill-screen ${tab === 'divine' ? 'divine' : 'nature'}`}
       role="dialog"
       aria-modal="true"
       aria-label={`技能树 · ${skillLabel}`}
@@ -3819,6 +3877,36 @@ function SkillTreeScreen() {
             </div>
           </div>
 
+          {tab === 'nature' && (
+            <div className="skill-element-switch">
+              <span className="skill-element-label">元素</span>
+              <button
+                type="button"
+                className={selectedElement === 'fire' ? 'on fire' : ''}
+                aria-pressed={selectedElement === 'fire'}
+                onClick={() => {
+                  setSelectedElement('fire')
+                  setSelected('fireUnderstanding')
+                  setSelectedSpell(null)
+                }}
+              >
+                火焰
+              </button>
+              <button
+                type="button"
+                className={selectedElement === 'wind' ? 'on wind' : ''}
+                aria-pressed={selectedElement === 'wind'}
+                onClick={() => {
+                  setSelectedElement('wind')
+                  setSelected('windGust')
+                  setSelectedSpell(null)
+                }}
+              >
+                风
+              </button>
+            </div>
+          )}
+
           <div className="skill-tree-viewport">
             <div className="skill-tree-canvas">
               <svg className="skill-tree-edges" width={560} height={420}>
@@ -3826,7 +3914,7 @@ function SkillTreeScreen() {
                   <path key={edge.d} d={edge.d} className={`skill-tree-edge ${edge.cls}`} />
                 ))}
               </svg>
-              {tree.map((node) => {
+              {displayTree.map((node) => {
                 const state = treeNodeState(data, tab, node)
                 const isSelected = selected === node.id
                 let sub = ''
@@ -3869,7 +3957,15 @@ function SkillTreeScreen() {
           </div>
 
           {selectedSpellDef && selectedSpellMastery ? (
-            <div className="skill-tree-detail">
+            <div
+              className={`skill-tree-detail ${
+                selectedSpellDef.element === '风'
+                  ? 'wind'
+                  : selectedSpellDef.element === '神圣'
+                    ? 'divine'
+                    : 'fire'
+              }`}
+            >
               <div className="skill-tree-detail-head">
                 <span className="skill-tree-detail-name">{selectedSpellDef.name}</span>
                 <span className="skill-tree-detail-type">
@@ -3914,7 +4010,17 @@ function SkillTreeScreen() {
               </div>
             </div>
           ) : (
-            <div className="skill-tree-detail">
+            <div
+              className={`skill-tree-detail ${
+                selectedNode.element === 'fire'
+                  ? 'fire'
+                  : selectedNode.element === 'wind'
+                    ? 'wind'
+                    : selectedNode.element === 'divine'
+                      ? 'divine'
+                      : 'generic'
+              }`}
+            >
               <div className="skill-tree-detail-head">
                 <span className="skill-tree-detail-name">{selectedNode.name}</span>
                 <span className="skill-tree-detail-type">
@@ -3959,7 +4065,7 @@ function SkillTreeScreen() {
             </div>
           )}
           <div className="skill-tree-section-title">
-            法术 · 精通（{tab === 'nature' ? '火系' : '神圣系'}）
+            法术 · 精通（{tab === 'nature' ? (selectedElement === 'wind' ? '风系' : '火系') : '神圣系'}）
           </div>
           <div className="skill-tree-spell-grid">
             {treeSpells.map((spell) => {
@@ -3972,11 +4078,13 @@ function SkillTreeScreen() {
               const pct = next ? Math.min(100, (mastery.exp / next) * 100) : 100
               const masteryName =
                 mastery.level === 0 ? '未入门' : ['', 'I', 'II', 'III'][mastery.level]
+              const elementClass =
+                spell.element === '风' ? 'wind' : spell.element === '神圣' ? 'divine' : 'fire'
               return (
                 <button
                   key={spell.id}
                   type="button"
-                  className={`skill-tree-spell ${
+                  className={`skill-tree-spell ${elementClass} ${
                     known ? 'learned' : available ? 'available' : 'locked'
                   }${selectedSpell === spell.id ? ' sel' : ''}`}
                   title={spell.desc}
@@ -3985,9 +4093,11 @@ function SkillTreeScreen() {
                     setSelected('')
                   }}
                 >
-                  {spell.enchant && <span className="skill-tree-tag">树</span>}
+                  {(spell.id === 'flame_blade' || spell.id === 'wind_haste') && (
+                    <span className="skill-tree-tag">树</span>
+                  )}
                   <span
-                    className={`skill-tree-spell-icon${tab === 'divine' ? ' divine' : ''}`}
+                    className={`skill-tree-spell-icon${spell.element === '神圣' ? ' divine' : spell.element === '风' ? ' wind' : ''}`}
                   >
                     <TreePix
                       name={
@@ -4021,7 +4131,7 @@ function SkillTreeScreen() {
 
           <p className="hint">
             {tab === 'nature'
-              ? '技能树只列出树内解锁的法术；火球术仍来自藏书阁。点击法术卡片查看精通详情；I / II 提供数值成长，III 提供额外机制。'
+              ? '通用主干固定，元素分支一次只展开一条；火球术仍来自藏书阁。点击法术卡片查看精通详情；I / II 提供数值成长，III 提供额外机制。'
               : '治疗术是开局就会的基础法术。点击法术卡片查看精通详情；I / II 提供数值成长，III 提供额外机制。'}
           </p>
         </div>

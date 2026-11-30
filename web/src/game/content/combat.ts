@@ -94,6 +94,8 @@ export type SpellDef = {
   enchant?: boolean
   /** 治疗类法术：恢复玩家生命，不造成伤害。 */
   heal?: number
+  /** 自身增益类法术：不造成伤害，施放后获得持续增益。 */
+  haste?: { pct: number; ticks: number }
   /** 技能树中解锁或关联此法术的节点 id。 */
   treeNode?: string
   /** 技能树中强化此法术的节点 id。 */
@@ -162,6 +164,27 @@ export const SPELLS: Record<string, SpellDef> = {
         '灼痕：命中时额外施加 1 层燃烧。',
       ],
       short: ['耗魔 -1', '时长 +4 秒', '灼痕'],
+    },
+  },
+  wind_haste: {
+    id: 'wind_haste',
+    name: '疾风',
+    element: '风',
+    desc: '风系自身增益法术。短时间内加快行动条充能。',
+    mana: 6,
+    baseDamage: 0,
+    variance: 0,
+    castTicks: 8,
+    haste: { pct: 0.3, ticks: 120 },
+    treeNode: 'windHaste',
+    mastery: {
+      gain: 2,
+      levels: [
+        '魔力消耗 -1。',
+        '持续时间 +4 秒。',
+        '风眼：施放时立即获得 20 行动条。',
+      ],
+      short: ['耗魔 -1', '持续 +4 秒', '风眼'],
     },
   },
 }
