@@ -12,7 +12,9 @@
   --amber: #d8b45a;
   --fire: #c25b5b;
   --wind: #6fa88b;
-  --divine: #c9a227;
+  --divine: #d4af37;
+  --divine-bright: #f0d27a;
+  --divine-deep: #8f6b1f;
   --generic: #d3c9b4;
   --select: #f1eadb;
   --chaos: #4b4d52;
@@ -1850,6 +1852,26 @@ button:disabled {
   --tree-accent: var(--divine);
 }
 
+.skill-screen.divine .skill-screen-title {
+  color: var(--divine-bright);
+}
+
+.skill-screen.divine .skill-screen-points b,
+.skill-screen.divine .skill-tree-meta .gold,
+.skill-screen.divine .skill-tree-point-top b,
+.skill-screen.divine .skill-tree-section-title {
+  color: var(--divine-bright);
+}
+
+.skill-screen.divine .skill-tree-check {
+  background: var(--divine-bright);
+}
+
+.skill-screen.divine .skill-tree-node.sel .skill-tree-box,
+.skill-screen.divine .skill-tree-spell.sel {
+  outline-color: var(--divine-bright);
+}
+
 .skill-screen-topbar {
   flex: 0 0 auto;
   min-height: 58px;
@@ -2067,12 +2089,6 @@ button:disabled {
   border-width: 2px;
   background: rgba(211, 201, 180, 0.08);
 }
-.skill-tree-box.foundation.divine:not(.locked),
-.skill-tree-box.core.divine:not(.locked) {
-  border-color: var(--divine);
-  color: var(--divine);
-  background: rgba(201, 162, 39, 0.08);
-}
 .skill-tree-box.insight:not(.locked) {
   border-color: var(--generic);
   color: var(--generic);
@@ -2088,18 +2104,21 @@ button:disabled {
   color: var(--wind);
   background: rgba(111, 168, 139, 0.06);
 }
-.skill-tree-box.insight.divine:not(.locked) {
-  border-color: var(--divine);
-  color: var(--divine);
-  background: rgba(201, 162, 39, 0.08);
-}
 .skill-tree-box.spell:not(.locked) {
   border-color: var(--fire);
   color: var(--fire);
   background: rgba(255, 255, 255, 0.02);
 }
 .skill-tree-box.spell.wind:not(.locked) { border-color: var(--wind); color: var(--wind); }
-.skill-tree-box.spell.divine:not(.locked) { border-color: var(--divine); color: var(--divine); }
+.skill-tree-box.foundation.divine:not(.locked),
+.skill-tree-box.core.divine:not(.locked),
+.skill-tree-box.insight.divine:not(.locked),
+.skill-tree-box.spell.divine:not(.locked) {
+  border-color: var(--divine);
+  color: var(--divine-bright);
+  background: linear-gradient(145deg, rgba(240, 210, 122, 0.16), rgba(143, 107, 31, 0.05));
+  box-shadow: inset 0 1px 0 rgba(255, 244, 200, 0.20);
+}
 .skill-tree-box.learned { filter: brightness(1.12); }
 .skill-tree-box.locked {
   border-style: dashed;
@@ -2168,7 +2187,7 @@ button:disabled {
 .skill-tree-detail-type { font-size: 12px; color: var(--generic); }
 .skill-tree-detail.fire .skill-tree-detail-type { color: var(--fire); }
 .skill-tree-detail.wind .skill-tree-detail-type { color: var(--wind); }
-.skill-tree-detail.divine .skill-tree-detail-type { color: var(--divine); }
+.skill-tree-detail.divine .skill-tree-detail-type { color: var(--divine-bright); }
 .skill-tree-detail-state { margin-left: auto; font-size: 11px; color: var(--muted); }
 .skill-tree-effect { color: var(--text); font-size: 12px; margin: 4px 0; }
 
@@ -2221,7 +2240,7 @@ button:disabled {
 .skill-tree-spell.sel { outline: 2px solid var(--select); outline-offset: 3px; }
 .skill-tree-spell.fire.learned { border-color: rgba(194, 91, 91, 0.45); }
 .skill-tree-spell.wind.learned { border-color: rgba(111, 168, 139, 0.45); }
-.skill-tree-spell.divine.learned { border-color: rgba(201, 162, 39, 0.45); }
+.skill-tree-spell.divine.learned { border-color: rgba(212, 175, 55, 0.5); }
 .skill-tree-spell.fire.available { border-color: var(--fire); }
 .skill-tree-spell.wind.available { border-color: var(--wind); }
 .skill-tree-spell.divine.available { border-color: var(--divine); }
@@ -2246,7 +2265,8 @@ button:disabled {
 
 .skill-tree-spell-icon.divine {
   border-color: var(--divine);
-  color: var(--divine);
+  color: var(--divine-bright);
+  background: linear-gradient(145deg, rgba(240, 210, 122, 0.10), rgba(143, 107, 31, 0.03));
 }
 
 .skill-tree-spell-name { display: block; font-size: 11px; color: var(--text); }
