@@ -438,8 +438,34 @@ export function hasNatureNode(data: GameData, id: string): boolean {
 }
 
 /** 法术稳定后的实际魔力消耗。 */
-export function spellManaCost(data: GameData, spell: { mana: number }): number {
-  return Math.max(1, spell.mana - (hasNatureNode(data, 'stable') ? 1 : 0))
+export function spellMasteryLevel(data: GameData, spellId: string): number {
+  return data.spellMastery[spellId]?.level ?? 0
+}
+
+/** 法术精通 I 的耗魔减免。 */
+export function spellMasteryManaReduction(data: GameData, spellId: string): number {
+  return spellMasteryLevel(data, spellId) >= 1 ? 1 : 0
+}
+
+/** 法术精通 II 的伤害加成。 */
+export function spellMasteryDamageBonus(data: GameData, spellId: string): number {
+  return spellId === 'fireball' && spellMasteryLevel(data, spellId) >= 2 ? 2 : 0
+}
+
+/** 附魔类法术的精通 II 持续时间加成，单位 tick。 */
+export function spellMasteryEnchantTicks(
+  data: GameData,
+  spellId: string,
+  baseTicks: number,
+): number {
+  return baseTicks + (spellId === 'flame_blade' && spellMasteryLevel(data, spellId) >= 2 ? 40 : 0)
+}
+
+/** 法术稳定与法术精通 I 后的实际魔力消耗。 */
+export function spellManaCost(data: GameData, spell: { id: string; mana: number }): number {
+  const reduction =
+    (hasNatureNode(data, 'stable') ? 1 : 0) + spellMasteryManaReduction(data, spell.id)
+  return Math.max(1, spell.mana - reduction)
 }
 
 /** 技能树提供的法术伤害加成。 */
@@ -453,7 +479,11 @@ export function treeSpellBonus(data: GameData, spell: { element: string }): numb
 
 /** 治疗术的实际治疗量。 */
 export function healAmount(data: GameData): number {
-  return 15 + (hasTreeNode(data, 'divine', 'healingBoost') ? 3 : 0)
+  return (
+    15 +
+    (hasTreeNode(data, 'divine', 'healingBoost') ? 3 : 0) +
+    (spellMasteryLevel(data, 'heal') >= 2 ? 2 : 0)
+  )
 }
 
 export function addSpellMastery(data: GameData, spellId: string, amount: number): void {
@@ -2637,7 +2667,7 @@ export const useGame = create<Store>((set, get) => {
             b.casting.manaDrained = cost
           }
           if (nextData === data) nextData = structuredClone(data)
-          addSpellMastery(nextData, spell.id, 1)
+          addSpellMastery(nextData, spell.id, spell.mastery?.gain ?? 1)
 
           if (spell.heal) {
             const max = maxHp(nextData.skills.physique.tier)
@@ -2655,6 +2685,10 @@ export const useGame = create<Store>((set, get) => {
               set({ battle: b, data: nextData })
               return
             }
+            if (spellMasteryLevel(nextData, 'heal') >= 3) {
+              const gained = grantPlayerRegen(b, 1)
+              if (gained > 0) battleLog(b, '绵愈生效：获得 1 层再生。')
+            }
             b.phase = 'filling'
           } else if (spell.enchant) {
             const mainHand = nextData.equipment.mainHand
@@ -2663,7 +2697,11 @@ export const useGame = create<Store>((set, get) => {
               b.usedSkills = [...b.usedSkills, 'nature']
             }
             if (weapon && !weapon.medium) {
-              b.weaponEnchant = { spellId: spell.id, weaponId: mainHand ?? '', ticksLeft: 200 }
+              b.weaponEnchant = {
+                spellId: spell.id,
+                weaponId: mainHand ?? '',
+                ticksLeft: spellMasteryEnchantTicks(nextData, spell.id, 200),
+              }
               battleLog(b, `你为${weapon.name}附上${spell.name}。`)
             }
             b.actions += 1
@@ -2680,17 +2718,27 @@ export const useGame = create<Store>((set, get) => {
               enemy.resist,
               gearStat(nextData, 'spellPower') +
                 (anySlotHasRune(nextData, ['mainHand', 'accessory'], 'spell') ? 1 : 0) +
-                treeSpellBonus(nextData, spell),
+                treeSpellBonus(nextData, spell) +
+                spellMasteryDamageBonus(nextData, spell.id),
             )
             const dmg = randInt(min, max)
-            b.enemyHp = Math.max(0, b.enemyHp - dmg)
+            const burnBefore = b.enemyBurn?.stacks ?? 0
+            const masteryExtra =
+              spell.id === 'fireball' && spellMasteryLevel(nextData, 'fireball') >= 3
+                ? burnBefore
+                : 0
+            const totalDmg = dmg + masteryExtra
+            b.enemyHp = Math.max(0, b.enemyHp - totalDmg)
             if (!b.usedSkills.includes('nature')) {
               b.usedSkills = [...b.usedSkills, 'nature']
             }
             b.actions += 1
             b.playerGauge = 0
             b.casting = null
-            battleLog(b, `你念出咒语，${spell.name}在${enemy.name}身上炸开。 -${dmg}（法术）`)
+            battleLog(b, `你念出咒语，${spell.name}在${enemy.name}身上炸开。 -${totalDmg}（法术）`)
+            if (masteryExtra > 0) {
+              battleLog(b, `爆燃追加 ${masteryExtra} 点伤害。`)
+            }
             const spellOutcome = checkEnemyDefeat(b)
             if (spellOutcome === 'victory') {
               set({ battle: b, data: nextData })
@@ -2806,8 +2854,11 @@ export const useGame = create<Store>((set, get) => {
           b.weaponEnchant &&
           b.weaponEnchant.weaponId === mainHand
         ) {
-          const stacks = applyBurn(b, 1)
-          battleLog(b, `燃刃生效：${enemy.name}烧伤 ${stacks} 层。`)
+          const scorch =
+            b.weaponEnchant.spellId === 'flame_blade' &&
+            spellMasteryLevel(next, 'flame_blade') >= 3
+          const stacks = applyBurn(b, scorch ? 2 : 1)
+          battleLog(b, `${scorch ? '灼痕' : '燃刃'}生效：${enemy.name}烧伤 ${stacks} 层。`)
         }
       }
       if (settlePlayerAfterAction(b, maxHp(next.skills.physique.tier))) {

@@ -3,6 +3,9 @@ import {
   healAmount,
   insightProgress,
   SPELL_MASTERY_REQ,
+  spellMasteryDamageBonus,
+  spellMasteryEnchantTicks,
+  spellMasteryLevel,
   spellManaCost,
   treeLearned,
   treeNodeState,
@@ -807,7 +810,8 @@ function BattleView() {
           enemy.resist,
           gearSum('spellPower') +
             (runeOn('mainHand', 'spell') || runeOn('accessory', 'spell') ? 1 : 0) +
-            treeSpellBonus(data, spell),
+            treeSpellBonus(data, spell) +
+            spellMasteryDamageBonus(data, spell.id),
         )
   const brawlRange = attackDamageRange(
     'brawl',
@@ -1062,6 +1066,10 @@ function BattleView() {
             const cost = spellManaCost(data, spell)
             const can = spellCanCast(spell)
             const range = spellRange(spell)
+            const masteryLv = spellMasteryLevel(data, spell.id)
+            const masteryLabel = masteryLv > 0 && spell.mastery
+              ? ` · 精通 ${['', 'I', 'II', 'III'][masteryLv]}（${spell.mastery.short[masteryLv - 1]}）`
+              : ''
             const reason = spell.heal && battle.playerHp >= hpMax
               ? '生命已满'
               : !spellWeaponOk(spell)
@@ -1082,12 +1090,13 @@ function BattleView() {
                 <small>
                   {spell.element} · {cost} 魔力 · 吟唱 {spell.castTicks / 10} 秒 ·{' '}
                   {spell.enchant
-                    ? '附魔 20 秒'
+                    ? `附魔 ${spellMasteryEnchantTicks(data, spell.id, 200) / 10} 秒`
                     : spell.heal
                       ? `恢复 ${healAmount(data)} 生命`
                       : range
                         ? rangeText(range)
                         : ''}
+                  {masteryLabel}
                   {reason ? ` · ${reason}` : ''}
                 </small>
               </button>
@@ -3604,6 +3613,7 @@ function SkillTreeScreen() {
   const [selected, setSelected] = useState(
     tab === 'divine' ? 'healingBoost' : 'fireUnderstanding',
   )
+  const [selectedSpell, setSelectedSpell] = useState<string | null>(null)
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow
@@ -3736,6 +3746,22 @@ function SkillTreeScreen() {
     tab === 'nature' ? spell.element === '火' : spell.element === '神圣',
   )
   const skillLabel = SKILL_LABEL[tab]
+  const selectedSpellDef = selectedSpell ? SPELLS[selectedSpell] : null
+  const selectedSpellMastery = selectedSpellDef
+    ? data.spellMastery[selectedSpellDef.id] ?? { level: 0, exp: 0 }
+    : null
+  const selectedSpellNext =
+    selectedSpellMastery && selectedSpellMastery.level < 3
+      ? SPELL_MASTERY_REQ[selectedSpellMastery.level]
+      : null
+  const selectedSpellPercent =
+    selectedSpellMastery && selectedSpellNext
+      ? Math.min(100, (selectedSpellMastery.exp / selectedSpellNext) * 100)
+      : 100
+  const selectedSpellLevelName =
+    selectedSpellMastery && selectedSpellMastery.level > 0
+      ? ['', 'I', 'II', 'III'][selectedSpellMastery.level]
+      : '未入门'
 
   return (
     <div
@@ -3818,7 +3844,10 @@ function SkillTreeScreen() {
                     type="button"
                     className={`skill-tree-node${isSelected ? ' sel' : ''}`}
                     style={{ left: `${node.x}px`, top: `${node.y - node.size / 2}px` }}
-                    onClick={() => setSelected(node.id)}
+                    onClick={() => {
+                      setSelected(node.id)
+                      setSelectedSpell(null)
+                    }}
                   >
                     <span
                       className={`skill-tree-box ${node.kind} ${node.element} ${state}${
@@ -3839,50 +3868,96 @@ function SkillTreeScreen() {
             </div>
           </div>
 
-          <div className="skill-tree-detail">
-            <div className="skill-tree-detail-head">
-              <span className="skill-tree-detail-name">{selectedNode.name}</span>
-              <span className="skill-tree-detail-type">
-                {typeLabel} · {branchLabel}
-              </span>
-              <span className="skill-tree-detail-state">{stateLabel}</span>
+          {selectedSpellDef && selectedSpellMastery ? (
+            <div className="skill-tree-detail">
+              <div className="skill-tree-detail-head">
+                <span className="skill-tree-detail-name">{selectedSpellDef.name}</span>
+                <span className="skill-tree-detail-type">
+                  {selectedSpellDef.element}系 · 法术精通
+                </span>
+                <span className="skill-tree-detail-state">{selectedSpellLevelName}</span>
+              </div>
+              <div className="skill-tree-effect">
+                当前：
+                {selectedSpellMastery.level > 0
+                  ? selectedSpellDef.mastery?.levels[selectedSpellMastery.level - 1] ??
+                    '尚无精通效果。'
+                  : '尚无精通效果。'}
+              </div>
+              <div className="skill-tree-req">
+                下一级：
+                {selectedSpellNext
+                  ? selectedSpellDef.mastery?.levels[selectedSpellMastery.level] ?? '已满'
+                  : '已满'}
+              </div>
+              <div className="skill-tree-req">
+                精通经验：
+                {selectedSpellNext
+                  ? `${selectedSpellMastery.exp} / ${selectedSpellNext}`
+                  : '已满'}{' '}
+                · 每次施放 +{selectedSpellDef.mastery?.gain ?? 1}
+              </div>
+              <div className="skill-tree-point-bar" style={{ marginTop: 6 }}>
+                <div
+                  className="skill-tree-point-fill"
+                  style={{ width: `${selectedSpellPercent}%` }}
+                />
+              </div>
+              <div className="skill-tree-action">
+                <span
+                  className={
+                    data.spells.includes(selectedSpellDef.id) ? 'muted' : 'lack'
+                  }
+                >
+                  {data.spells.includes(selectedSpellDef.id) ? '已学会' : '尚未学会'}
+                </span>
+              </div>
             </div>
-            <div className="skill-tree-effect">{selectedNode.effect}</div>
-            <div className="skill-tree-req">
-              前置：
-              {selectedNode.reqs.length === 0 && '无'}
-              {selectedNode.reqs.map((id) => {
-                const ok = learned.includes(id)
-                return (
-                  <span key={id} className={ok ? 'ok' : 'lack'}>
-                    {ok ? '✓' : '✗'} {skillTreeNode(tab, id)?.name}
-                  </span>
-                )
-              })}
+          ) : (
+            <div className="skill-tree-detail">
+              <div className="skill-tree-detail-head">
+                <span className="skill-tree-detail-name">{selectedNode.name}</span>
+                <span className="skill-tree-detail-type">
+                  {typeLabel} · {branchLabel}
+                </span>
+                <span className="skill-tree-detail-state">{stateLabel}</span>
+              </div>
+              <div className="skill-tree-effect">{selectedNode.effect}</div>
+              <div className="skill-tree-req">
+                前置：
+                {selectedNode.reqs.length === 0 && '无'}
+                {selectedNode.reqs.map((id) => {
+                  const ok = learned.includes(id)
+                  return (
+                    <span key={id} className={ok ? 'ok' : 'lack'}>
+                      {ok ? '✓' : '✗'} {skillTreeNode(tab, id)?.name}
+                    </span>
+                  )
+                })}
+              </div>
+              <div className="skill-tree-req">
+                关联法术：
+                {relatedSpells.length === 0
+                  ? '无'
+                  : relatedSpells
+                      .map((spell) => {
+                        const known = data.spells.includes(spell.id)
+                        const node = spellNode(spell)
+                        const nodeState = node ? treeNodeState(data, tab, node) : 'locked'
+                        const tag = known
+                          ? '已学'
+                          : nodeState === 'available'
+                            ? '可学'
+                            : spell.enchant
+                              ? '未解锁'
+                              : '未学会'
+                        return `${spell.name}（${tag}）`
+                      })
+                      .join('、')}
+              </div>
+              <div className="skill-tree-action">{action}</div>
             </div>
-            <div className="skill-tree-req">
-              关联法术：
-              {relatedSpells.length === 0
-                ? '无'
-                : relatedSpells
-                    .map((spell) => {
-                      const known = data.spells.includes(spell.id)
-                      const node = spellNode(spell)
-                      const nodeState = node ? treeNodeState(data, tab, node) : 'locked'
-                      const tag = known
-                        ? '已学'
-                        : nodeState === 'available'
-                          ? '可学'
-                          : spell.enchant
-                            ? '未解锁'
-                            : '未学会'
-                      return `${spell.name}（${tag}）`
-                    })
-                    .join('、')}
-            </div>
-            <div className="skill-tree-action">{action}</div>
-          </div>
-
+          )}
           <div className="skill-tree-section-title">
             法术 · 精通（{tab === 'nature' ? '火系' : '神圣系'}）
           </div>
@@ -3898,12 +3973,17 @@ function SkillTreeScreen() {
               const masteryName =
                 mastery.level === 0 ? '未入门' : ['', 'I', 'II', 'III'][mastery.level]
               return (
-                <div
+                <button
                   key={spell.id}
+                  type="button"
                   className={`skill-tree-spell ${
                     known ? 'learned' : available ? 'available' : 'locked'
-                  }`}
+                  }${selectedSpell === spell.id ? ' sel' : ''}`}
                   title={spell.desc}
+                  onClick={() => {
+                    setSelectedSpell(spell.id)
+                    setSelected('')
+                  }}
                 >
                   {spell.enchant && <span className="skill-tree-tag">树</span>}
                   <span
@@ -3934,15 +4014,15 @@ function SkillTreeScreen() {
                       {available ? '可学习' : spell.enchant ? '未解锁' : '未学会'}
                     </span>
                   )}
-                </div>
+                </button>
               )
             })}
           </div>
 
           <p className="hint">
             {tab === 'nature'
-              ? '技能树只列出树内解锁的法术；火球术仍来自藏书阁。精通目前只记录经验，不提供额外效果。'
-              : '治疗术是开局就会的基础法术；精通目前只记录经验，不提供额外效果。'}
+              ? '技能树只列出树内解锁的法术；火球术仍来自藏书阁。点击法术卡片查看精通详情；I / II 提供数值成长，III 提供额外机制。'
+              : '治疗术是开局就会的基础法术。点击法术卡片查看精通详情；I / II 提供数值成长，III 提供额外机制。'}
           </p>
         </div>
       </div>

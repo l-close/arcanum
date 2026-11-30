@@ -72,6 +72,15 @@ export function attackDamageRange(
   return [applyDefense(base, defense), applyDefense(base + 2, defense)]
 }
 
+export type SpellMasteryDef = {
+  /** 每次施放获得的精通经验，缺省 1。 */
+  gain?: number
+  /** 每一级的完整效果说明。 */
+  levels: [string, string, string]
+  /** 战斗菜单用的短说明。 */
+  short: [string, string, string]
+}
+
 export type SpellDef = {
   id: string
   name: string
@@ -89,6 +98,8 @@ export type SpellDef = {
   treeNode?: string
   /** 技能树中强化此法术的节点 id。 */
   boostNode?: string
+  /** 法术精通。 */
+  mastery?: SpellMasteryDef
 }
 
 export const SPELLS: Record<string, SpellDef> = {
@@ -102,6 +113,14 @@ export const SPELLS: Record<string, SpellDef> = {
     variance: 3,
     castTicks: 10,
     treeNode: 'sense',
+    mastery: {
+      levels: [
+        '魔力消耗 -1。',
+        '伤害 +2。',
+        '爆燃：命中已有燃烧的目标时，额外伤害 = 命中前燃烧层数；不消耗层数，不再过法抗。',
+      ],
+      short: ['耗魔 -1', '伤害 +2', '爆燃'],
+    },
   },
   heal: {
     id: 'heal',
@@ -115,6 +134,14 @@ export const SPELLS: Record<string, SpellDef> = {
     heal: 15,
     treeNode: 'divineSense',
     boostNode: 'healingBoost',
+    mastery: {
+      levels: [
+        '魔力消耗 -1。',
+        '治疗量 +2。',
+        '绵愈：施放后获得 1 层再生。',
+      ],
+      short: ['耗魔 -1', '治疗 +2', '绵愈'],
+    },
   },
   flame_blade: {
     id: 'flame_blade',
@@ -127,6 +154,15 @@ export const SPELLS: Record<string, SpellDef> = {
     castTicks: 12,
     enchant: true,
     treeNode: 'burnPrinciple',
+    mastery: {
+      gain: 2,
+      levels: [
+        '魔力消耗 -1。',
+        '附魔持续时间 +4 秒（24 秒）。',
+        '灼痕：命中时额外施加 1 层燃烧。',
+      ],
+      short: ['耗魔 -1', '时长 +4 秒', '灼痕'],
+    },
   },
 }
 

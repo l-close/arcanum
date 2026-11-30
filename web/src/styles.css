@@ -2123,16 +2123,19 @@ button:disabled {
 
 .skill-tree-spell {
   position: relative;
+  width: 100%;
   border: 1px solid var(--line);
   padding: 7px 5px 6px;
   text-align: center;
   background: var(--panel-2);
   color: var(--text);
   font-family: inherit;
-  cursor: default;
+  font-size: inherit;
+  cursor: pointer;
 }
 
 .skill-tree-spell:hover { border-color: var(--gold); }
+.skill-tree-spell.sel { outline: 2px solid var(--gold); outline-offset: 3px; }
 .skill-tree-spell.learned { border-color: rgba(201, 162, 39, 0.45); }
 .skill-tree-spell.available { border-color: var(--amber); }
 .skill-tree-spell.locked { opacity: 0.55; }

@@ -358,6 +358,14 @@ export function validateContent(): ContentIssue[] {
     if (!nonNegative(spell.baseDamage)) error('spells', `${spell.id}: baseDamage 为负`)
     if (!nonNegative(spell.variance)) error('spells', `${spell.id}: variance 为负`)
     if (spell.castTicks <= 0) error('spells', `${spell.id}: castTicks 必须大于 0`)
+    if (spell.mastery) {
+      if (spell.mastery.levels.length !== 3 || spell.mastery.short.length !== 3) {
+        error('spells', `${spell.id}: mastery 必须有三档`)
+      }
+      if (spell.mastery.gain !== undefined && spell.mastery.gain <= 0) {
+        error('spells', `${spell.id}: mastery.gain 必须大于 0`)
+      }
+    }
   }
 
   for (const [loc, stock] of Object.entries(SHOP_STOCKS)) {
