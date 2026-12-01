@@ -1,10 +1,12 @@
 // arcanum: skill-tree
 
-export type SkillTreeId = 'nature' | 'divine'
+export type SkillTreeId = 'nature' | 'divine' | 'sword'
 
-export type SkillTreeElement = 'root' | 'fire' | 'wind' | 'divine'
+export type SkillTreeElement = 'root' | 'fire' | 'wind' | 'divine' | 'sword'
 
-export type SkillTreeNodeKind = 'foundation' | 'core' | 'insight' | 'spell'
+export type SwordBranch = 'common' | 'knight' | 'tribunal' | 'church' | 'other'
+
+export type SkillTreeNodeKind = 'foundation' | 'core' | 'insight' | 'spell' | 'basic'
 
 export type SkillTreeNode = {
   id: string
@@ -21,6 +23,12 @@ export type SkillTreeNode = {
   x: number
   y: number
   size: number
+  /** 剑术树：所在分支。 */
+  branch?: SwordBranch
+  /** 剑术树：要求的剑术档位（0 起）。 */
+  tierReq?: number
+  /** 剑术树：基础动作随剑术五档变化的说明。 */
+  levels?: string[]
 }
 
 /**
@@ -195,14 +203,304 @@ export const DIVINE_TREE: SkillTreeNode[] = [
   },
 ]
 
+/** 剑术树分支。三方流派本版只做占位。 */
+export const SWORD_BRANCHES: Array<{
+  id: SwordBranch
+  name: string
+  locked: boolean
+  lockedText: string
+}> = [
+  { id: 'common', name: '通用', locked: false, lockedText: '' },
+  {
+    id: 'knight',
+    name: '骑士团',
+    locked: true,
+    lockedText: '需要高阶剑术课或骑士团训练。',
+  },
+  {
+    id: 'tribunal',
+    name: '审判庭',
+    locked: true,
+    lockedText: '需要审判庭见习或许可。',
+  },
+  {
+    id: 'church',
+    name: '教会',
+    locked: true,
+    lockedText: '需要教堂服务或修女训练。',
+  },
+  { id: 'other', name: '其它', locked: false, lockedText: '' },
+]
+
+/** 剑术树：剑势居中，通用向左展开，流派单独成页。 */
+export const SWORD_TREE: SkillTreeNode[] = [
+  {
+    id: 'swordStance',
+    name: '剑势',
+    kind: 'foundation',
+    element: 'sword',
+    branch: 'common',
+    icon: 'blade',
+    cost: 0,
+    reqs: [],
+    effect: '解锁剑术树。',
+    x: 70,
+    y: 220,
+    size: 46,
+  },
+  {
+    id: 'swordSlash',
+    name: '斩',
+    kind: 'basic',
+    element: 'sword',
+    branch: 'common',
+    icon: 'slash',
+    cost: 0,
+    reqs: ['swordStance'],
+    effect: '随剑术等级提升。',
+    levels: [
+      '剑击伤害 +2。',
+      '剑击伤害 +3。',
+      '剑击伤害 +4。',
+      '剑击伤害 +5。',
+      '剑击伤害 +6。',
+    ],
+    x: 200,
+    y: 70,
+    size: 42,
+  },
+  {
+    id: 'swordCombo',
+    name: '连斩',
+    kind: 'insight',
+    element: 'sword',
+    branch: 'common',
+    icon: 'slash2',
+    cost: 1,
+    tierReq: 2,
+    reqs: ['swordSlash'],
+    effect: '每第 3 次剑击伤害 +3。',
+    x: 330,
+    y: 70,
+    size: 42,
+  },
+  {
+    id: 'swordChop',
+    name: '劈',
+    kind: 'basic',
+    element: 'sword',
+    branch: 'common',
+    icon: 'chop',
+    cost: 0,
+    reqs: ['swordStance'],
+    effect: '随剑术等级提升。',
+    levels: [
+      '剑击无视 2 点防御。',
+      '剑击无视 4 点防御。',
+      '剑击无视 6 点防御。',
+      '剑击无视 8 点防御。',
+      '剑击无视 10 点防御。',
+    ],
+    x: 200,
+    y: 170,
+    size: 42,
+  },
+  {
+    id: 'swordBreaker',
+    name: '破甲',
+    kind: 'insight',
+    element: 'sword',
+    branch: 'common',
+    icon: 'armor',
+    cost: 1,
+    tierReq: 2,
+    reqs: ['swordChop'],
+    effect: '劈的破防 +4。',
+    x: 330,
+    y: 170,
+    size: 42,
+  },
+  {
+    id: 'swordThrust',
+    name: '刺',
+    kind: 'basic',
+    element: 'sword',
+    branch: 'common',
+    icon: 'thrust',
+    cost: 0,
+    reqs: ['swordStance'],
+    effect: '随剑术等级提升。',
+    levels: [
+      '剑击 20% 概率施加 1 层易损。',
+      '剑击 30% 概率施加 1 层易损。',
+      '剑击 40% 概率施加 1 层易损。',
+      '剑击 50% 概率施加 1 层易损。',
+      '剑击 60% 概率施加 1 层易损。',
+    ],
+    x: 200,
+    y: 270,
+    size: 42,
+  },
+  {
+    id: 'swordGap',
+    name: '穿隙',
+    kind: 'insight',
+    element: 'sword',
+    branch: 'common',
+    icon: 'gap',
+    cost: 1,
+    tierReq: 2,
+    reqs: ['swordThrust'],
+    effect: '敌人行动条低于 30% 时，剑击伤害 +3。',
+    x: 330,
+    y: 270,
+    size: 42,
+  },
+  {
+    id: 'swordGuard',
+    name: '格',
+    kind: 'basic',
+    element: 'sword',
+    branch: 'common',
+    icon: 'guard',
+    cost: 0,
+    reqs: ['swordStance'],
+    effect: '随剑术等级提升。',
+    levels: [
+      '持剑时物理受伤 -1。',
+      '持剑时物理受伤 -1。',
+      '持剑时物理受伤 -2。',
+      '持剑时物理受伤 -3，法术受伤 -1。',
+      '持剑时物理受伤 -4，法术受伤 -1。',
+    ],
+    x: 200,
+    y: 370,
+    size: 42,
+  },
+  {
+    id: 'swordCleave',
+    name: '割裂',
+    kind: 'insight',
+    element: 'sword',
+    branch: 'other',
+    icon: 'slash',
+    cost: 1,
+    reqs: ['swordStance'],
+    effect: '剑击 20% 概率施加 2 层流血。',
+    x: 240,
+    y: 220,
+    size: 42,
+  },
+  {
+    id: 'swordExploit',
+    name: '乘隙',
+    kind: 'insight',
+    element: 'sword',
+    branch: 'other',
+    icon: 'gap',
+    cost: 1,
+    reqs: ['swordCleave'],
+    effect: '对流血敌人，剑击伤害 +2。',
+    x: 370,
+    y: 220,
+    size: 42,
+  },
+  {
+    id: 'swordKnight1',
+    name: '待定',
+    kind: 'insight',
+    element: 'sword',
+    branch: 'knight',
+    icon: 'unknown',
+    cost: 1,
+    reqs: ['swordStance'],
+    effect: '师承解锁后开放，节点效果待定。',
+    x: 240,
+    y: 220,
+    size: 42,
+  },
+  {
+    id: 'swordKnight2',
+    name: '待定',
+    kind: 'insight',
+    element: 'sword',
+    branch: 'knight',
+    icon: 'unknown',
+    cost: 1,
+    reqs: ['swordKnight1'],
+    effect: '师承解锁后开放，节点效果待定。',
+    x: 370,
+    y: 220,
+    size: 42,
+  },
+  {
+    id: 'swordTribunal1',
+    name: '待定',
+    kind: 'insight',
+    element: 'sword',
+    branch: 'tribunal',
+    icon: 'unknown',
+    cost: 1,
+    reqs: ['swordStance'],
+    effect: '师承解锁后开放，节点效果待定。',
+    x: 240,
+    y: 220,
+    size: 42,
+  },
+  {
+    id: 'swordTribunal2',
+    name: '待定',
+    kind: 'insight',
+    element: 'sword',
+    branch: 'tribunal',
+    icon: 'unknown',
+    cost: 1,
+    reqs: ['swordTribunal1'],
+    effect: '师承解锁后开放，节点效果待定。',
+    x: 370,
+    y: 220,
+    size: 42,
+  },
+  {
+    id: 'swordChurch1',
+    name: '待定',
+    kind: 'insight',
+    element: 'sword',
+    branch: 'church',
+    icon: 'unknown',
+    cost: 1,
+    reqs: ['swordStance'],
+    effect: '师承解锁后开放，节点效果待定。',
+    x: 240,
+    y: 220,
+    size: 42,
+  },
+  {
+    id: 'swordChurch2',
+    name: '待定',
+    kind: 'insight',
+    element: 'sword',
+    branch: 'church',
+    icon: 'unknown',
+    cost: 1,
+    reqs: ['swordChurch1'],
+    effect: '师承解锁后开放，节点效果待定。',
+    x: 370,
+    y: 220,
+    size: 42,
+  },
+]
+
 export const SKILL_TREES: Record<SkillTreeId, SkillTreeNode[]> = {
   nature: NATURE_TREE,
   divine: DIVINE_TREE,
+  sword: SWORD_TREE,
 }
 
 export const SKILL_TREE_ROOT: Record<SkillTreeId, string> = {
   nature: 'sense',
   divine: 'divineSense',
+  sword: 'swordStance',
 }
 
 export function skillTreeNode(treeId: SkillTreeId, id: string): SkillTreeNode | undefined {

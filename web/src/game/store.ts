@@ -180,6 +180,7 @@ import {
   TAVERN_WORK_END,
   TAVERN_WORK_START,
   TIER_REQ,
+  tierName,
   YEAR_DAYS,
   FOUND_DAY,
   BIRTHDAY_EVENT_ID,
@@ -288,7 +289,6 @@ import {
   POISON_DAMAGE_PER_STACK,
   POISON_TICKS,
   BLEED_MAX_STACKS,
-  BLEED_DAMAGE_PER_STACK,
   REGEN_MAX_STACKS,
   REGEN_HEAL_PER_STACK,
 } from './content'
@@ -330,6 +330,21 @@ import {
   type SkillTreeId,
   type SkillTreeNode,
 } from './content/skillTree'
+import {
+  SWORD_CLEAVE_CHANCE,
+  SWORD_CLEAVE_STACKS,
+  SWORD_COMBO_BONUS,
+  SWORD_COMBO_EVERY,
+  SWORD_EXPLOIT_BONUS,
+  SWORD_GAP_BONUS,
+  SWORD_GAP_THRESHOLD,
+  VULNERABLE_MAX_STACKS,
+  swordGuardReduction,
+  swordNodeActive,
+  swordPierce,
+  swordSlashBonus,
+  swordVulnerableChance,
+} from './content/sword'
 
 function makeSkills(): Record<SkillKey, Skill> {
   return {
@@ -385,6 +400,9 @@ export function treeInsightLeft(data: GameData, treeId: SkillTreeId): number {
 }
 
 export function hasTreeNode(data: GameData, treeId: SkillTreeId, id: string): boolean {
+  const node = skillTreeNode(treeId, id)
+  // 剑术树的基础动作持剑即有，不进已学列表。
+  if (node?.kind === 'basic') return true
   return treeLearned(data, treeId).includes(id)
 }
 
@@ -394,6 +412,9 @@ export function treeNodeState(
   node: SkillTreeNode,
 ): 'learned' | 'available' | 'locked' {
   if (hasTreeNode(data, treeId, node.id)) return 'learned'
+  if (node.tierReq !== undefined && data.skills[treeId].tier < node.tierReq) {
+    return 'locked'
+  }
   const reqsOk = node.reqs.every((id) => hasTreeNode(data, treeId, id))
   return reqsOk ? 'available' : 'locked'
 }
@@ -1110,7 +1131,11 @@ function addExp(d: GameData, key: SkillKey, amount: number): void {
 /**
  * 结算一次书籍收益。返回可直接拼进文本的片段。
  */
-function grantBookReward(d: GameData, reward: BookReward): string[] {
+function grantBookReward(
+  d: GameData,
+  reward: BookReward,
+  cap?: { key: SkillKey; tier: number },
+): string[] {
   const parts: string[] = []
   if (reward.mood) {
     d.mood = clamp(d.mood + reward.mood, 0, 100)
@@ -1124,6 +1149,9 @@ function grantBookReward(d: GameData, reward: BookReward): string[] {
     for (const [key, value] of Object.entries(reward.exp)) {
       const gain = value ?? 0
       if (gain <= 0) continue
+      if (cap && cap.key === key && d.skills[key as SkillKey].tier >= cap.tier) {
+        continue
+      }
       addExp(d, key as SkillKey, gain)
       parts.push(`${SKILL_LABEL[key as SkillKey]}经验 +${gain}`)
     }
@@ -1404,6 +1432,8 @@ function checkEnemyDefeat(b: BattleState): 'alive' | 'transform' | 'victory' {
       b.enemyHp = next.hp
       b.enemyGauge = 0
       b.enemyBurn = null
+      b.enemyBleed = null
+      b.enemyVulnerable = null
       b.enemyRegen = next.regen ? { stacks: next.regen.initial } : null
       battleLog(b, next.intro)
       return 'transform'
@@ -1453,14 +1483,40 @@ function tickPlayerPoison(b: BattleState): boolean {
   return checkPlayerDefeat(b)
 }
 
+/** 玩家当前是否持剑。 */
+function swordEquipped(data: GameData): boolean {
+  const id = data.equipment.mainHand
+  return !!id && ITEMS[id]?.weapon === 'sword'
+}
+
+/** 剑击命中后的刺 / 割裂效果。 */
+function applySwordOnHit(data: GameData, b: BattleState, enemyName: string): void {
+  if (Math.random() < swordVulnerableChance(data)) {
+    const current = b.enemyVulnerable?.stacks ?? 0
+    const next = Math.min(VULNERABLE_MAX_STACKS, current + 1)
+    if (next > current) {
+      b.enemyVulnerable = { stacks: next }
+      battleLog(b, `${enemyName}露出破绽（易损 ${next} 层）。`)
+    }
+  }
+  if (swordNodeActive(data, 'swordCleave') && Math.random() < SWORD_CLEAVE_CHANCE) {
+    const current = b.enemyBleed?.stacks ?? 0
+    const next = Math.min(BLEED_MAX_STACKS, current + SWORD_CLEAVE_STACKS)
+    if (next > current) {
+      b.enemyBleed = { stacks: next }
+      battleLog(b, `${enemyName}开始流血（${next} 层）。`)
+    }
+  }
+}
+
 /** 玩家行动结束后：先流血，再再生。返回是否倒下。 */
 function settlePlayerAfterAction(b: BattleState, hpMax: number): boolean {
   if (b.playerBleed && b.playerBleed.stacks > 0) {
-    const dmg = b.playerBleed.stacks * BLEED_DAMAGE_PER_STACK
+    const dmg = b.playerBleed.stacks * 2
     b.playerHp = Math.max(0, b.playerHp - dmg)
-    b.playerBleed.stacks -= 1
+    const nextStacks = Math.floor((b.playerBleed.stacks * 2) / 3)
     battleLog(b, `流血发作。 -${dmg}（流血）`)
-    if (b.playerBleed.stacks <= 0) b.playerBleed = null
+    b.playerBleed = nextStacks > 0 ? { stacks: nextStacks } : null
     if (checkPlayerDefeat(b)) return true
   }
   if (b.playerRegen && b.playerRegen.stacks > 0) {
@@ -1475,11 +1531,19 @@ function settlePlayerAfterAction(b: BattleState, hpMax: number): boolean {
   return false
 }
 
-/** 敌人行动结束后结算再生。 */
+/** 敌人行动结束后结算流血与再生。 */
 function settleEnemyAfterAction(b: BattleState): void {
-  if (!b.enemyRegen || b.enemyRegen.stacks <= 0) return
   const enemy = ENEMIES[b.enemyId]
   if (!enemy) return
+  if (b.enemyBleed && b.enemyBleed.stacks > 0) {
+    const dmg = b.enemyBleed.stacks * 2
+    b.enemyHp = Math.max(0, b.enemyHp - dmg)
+    const nextStacks = Math.floor((b.enemyBleed.stacks * 2) / 3)
+    battleLog(b, `${enemy.name}流血。 -${dmg}（流血）`)
+    b.enemyBleed = nextStacks > 0 ? { stacks: nextStacks } : null
+    if (b.enemyHp <= 0) return
+  }
+  if (!b.enemyRegen || b.enemyRegen.stacks <= 0) return
   const heal = b.enemyRegen.stacks * REGEN_HEAL_PER_STACK
   const next = Math.min(enemy.hp, b.enemyHp + heal)
   const actual = next - b.enemyHp
@@ -2071,6 +2135,12 @@ export const useGame = create<Store>((set, get) => {
       const node = skillTreeNode(treeId, id)
       if (!node) return
       if (hasTreeNode(data, treeId, id)) return
+      if (node.tierReq !== undefined && data.skills[treeId].tier < node.tierReq) {
+        set({
+          message: `需要${SKILL_LABEL[treeId]}·${tierName(treeId, node.tierReq)}。`,
+        })
+        return
+      }
       const missing = node.reqs.find((req) => !hasTreeNode(data, treeId, req))
       if (missing) {
         set({ message: `需解锁${skillTreeNode(treeId, missing)?.name ?? '前置节点'}。` })
@@ -2811,7 +2881,12 @@ export const useGame = create<Store>((set, get) => {
         b.enemyGauge = 0
         b.actions += 1
         const magic = enemy.element === 'magic'
-        const reduction = magic ? playerMagicResist(nextData) : playerPhysicalDefense(nextData)
+        const guard = swordEquipped(nextData)
+          ? swordGuardReduction(nextData)
+          : { physical: 0, spell: 0 }
+        const reduction =
+          (magic ? playerMagicResist(nextData) : playerPhysicalDefense(nextData)) +
+          (magic ? guard.spell : guard.physical)
         const base = enemy.attack + randInt(0, 2)
         const dmg = applyDefense(base, reduction)
         b.playerHp = Math.max(0, b.playerHp - dmg)
@@ -2821,7 +2896,13 @@ export const useGame = create<Store>((set, get) => {
         battleLog(b, `${line} -${dmg}（${magic ? '法术' : '物理'}）`)
         if (!checkPlayerDefeat(b)) {
           applyOnHitStatuses(b)
-          if (b.phase !== 'defeat') settleEnemyAfterAction(b)
+          if (b.phase !== 'defeat') {
+            settleEnemyAfterAction(b)
+            if (checkEnemyDefeat(b) !== 'alive') {
+              set({ battle: b, data: nextData })
+              return
+            }
+          }
         }
       }
 
@@ -2853,16 +2934,17 @@ export const useGame = create<Store>((set, get) => {
       }
 
       const bookBonus =
-        (kind === 'sword' && data.flags.book_sword_manual) ||
-        (kind === 'brawl' && data.flags.book_brawl_manual)
-          ? 1
-          : 0
+        kind === 'brawl' && data.flags.book_brawl_manual ? 1 : 0
+      const swordDefense =
+        kind === 'sword' ? Math.max(0, enemy.defense - swordPierce(data)) : enemy.defense
       const [min, max] = attackDamageRange(
         kind,
         data.skills[kind].tier,
         mainHand,
-        enemy.defense,
-        bookBonus + gearStat(data, 'melee'),
+        swordDefense,
+        bookBonus +
+          gearStat(data, 'melee') +
+          (kind === 'sword' ? swordSlashBonus(data) : 0),
       )
       const sharp = combatBuffActive(
         data.combatBuffs,
@@ -2872,17 +2954,42 @@ export const useGame = create<Store>((set, get) => {
         ? 1
         : 0
       const edge = kind === 'sword' && slotHasRune(data, 'mainHand', 'edge') ? 1 : 0
-      const dmg = randInt(min, max) + sharp + edge
+      let swordConditional = 0
+      if (kind === 'sword') {
+        const nextHits = (battle.swordHits ?? 0) + 1
+        if (
+          swordNodeActive(data, 'swordCombo') &&
+          nextHits % SWORD_COMBO_EVERY === 0
+        ) {
+          swordConditional += SWORD_COMBO_BONUS
+        }
+        if (
+          swordNodeActive(data, 'swordGap') &&
+          battle.enemyGauge < SWORD_GAP_THRESHOLD
+        ) {
+          swordConditional += SWORD_GAP_BONUS
+        }
+        if (swordNodeActive(data, 'swordExploit') && (battle.enemyBleed?.stacks ?? 0) > 0) {
+          swordConditional += SWORD_EXPLOIT_BONUS
+        }
+        swordConditional += battle.enemyVulnerable?.stacks ?? 0
+      }
+      const dmg = randInt(min, max) + sharp + edge + swordConditional
       const next = structuredClone(data)
 
       const b: BattleState = { ...battle, log: [...battle.log] }
       b.enemyHp = Math.max(0, b.enemyHp - dmg)
+      if (kind === 'sword') b.swordHits = (b.swordHits ?? 0) + 1
       if (!b.usedSkills.includes(kind)) b.usedSkills = [...b.usedSkills, kind]
       b.actions += 1
       b.playerGauge = 0
       b.submenu = null
       const verb = kind === 'sword' ? '你挥剑斩向' : weapon?.weapon === 'staff' ? '你挥杖敲向' : '你挥拳打向'
       battleLog(b, `${verb}${enemy.name}。 -${dmg}（物理）`)
+
+      if (kind === 'sword' && b.enemyHp > 0) {
+        applySwordOnHit(data, b, enemy.name)
+      }
 
       const outcome = checkEnemyDefeat(b)
       if (outcome === 'victory') {
@@ -3399,13 +3506,13 @@ export const useGame = create<Store>((set, get) => {
         let progress = current.progress + book.progressPerRead
         let completed = current.completed
         let bonusClaimed = current.bonusClaimed ?? false
-        const parts = book.perRead ? grantBookReward(d, book.perRead) : []
+        const parts = book.perRead ? grantBookReward(d, book.perRead, book.expCap) : []
         let text: string
         if (progress >= 100) {
           if (book.repeatable) {
             const giveCompletion = book.repeatCompletion || !bonusClaimed
             if (giveCompletion) {
-              parts.push(...grantBookReward(d, book.reward))
+              parts.push(...grantBookReward(d, book.reward, book.expCap))
               if (!book.repeatCompletion) bonusClaimed = true
             } else {
               parts.push('首次完成奖励已领取')
@@ -3414,7 +3521,7 @@ export const useGame = create<Store>((set, get) => {
             text = `你读完了《${book.name}》。${parts.length ? `${parts.join('，')}。` : ''}`
           } else {
             if (!completed) {
-              parts.push(...grantBookReward(d, book.reward))
+              parts.push(...grantBookReward(d, book.reward, book.expCap))
               completed = true
             }
             progress = 100

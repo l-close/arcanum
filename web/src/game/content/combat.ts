@@ -68,7 +68,9 @@ export function attackDamageRange(
   defense: number,
   bonus = 0,
 ): [number, number] {
-  const base = 4 + tier * 2 + weaponPower(kind, mainHand) + bonus
+  // 剑术的档位成长已经交给剑术树的基础动作，不再在这里叠加。
+  const tierBonus = kind === 'sword' ? 0 : tier * 2
+  const base = 4 + tierBonus + weaponPower(kind, mainHand) + bonus
   return [applyDefense(base, defense), applyDefense(base + 2, defense)]
 }
 

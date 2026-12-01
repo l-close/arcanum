@@ -249,6 +249,12 @@ export type BattleState = {
   result: string
   usedSkills: SkillKey[]
   enemyBurn?: { stacks: number } | null
+  /** 敌人身上的流血层数。 */
+  enemyBleed?: { stacks: number } | null
+  /** 敌人身上的易损层数：受到剑击伤害 +层数。 */
+  enemyVulnerable?: { stacks: number } | null
+  /** 本场剑击次数，用于连斩。 */
+  swordHits?: number
   /** 燃刃附魔：只对施法时的那把冷兵器生效。 */
   weaponEnchant?: { spellId: string; weaponId: string; ticksLeft: number } | null
   /** 玩家身上的持续状态，只在战斗内存在。 */

@@ -725,6 +725,8 @@ export type BookDef = {
   requiresFlag?: string
   requiresSkill?: { key: SkillKey; tier: number }
   requirementText?: string
+  /** 该技能达到指定档位后，这本书不再给经验。 */
+  expCap?: { key: SkillKey; tier: number }
   reward: BookReward
 }
 
@@ -750,7 +752,9 @@ export const BOOKS: Record<string, BookDef> = {
     spiritCost: 1,
     foundText:
       '你在一排旧书的最后，翻到一本被压住的剑术图解。\n封面已经磨白，里面还留着前一个主人的批注。',
-    reward: { flag: 'book_sword_manual', text: '剑术攻击伤害永久 +1' },
+    perRead: { exp: { sword: 2 }, text: '剑术经验 +2' },
+    expCap: { key: 'sword', tier: 1 },
+    reward: { exp: { sword: 12 }, text: '剑术经验 +12' },
   },
   fireball_book: {
     id: 'fireball_book',

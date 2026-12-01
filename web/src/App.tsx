@@ -13,6 +13,14 @@ import {
   treeSpellBonus,
   useGame,
 } from './game/store'
+import {
+  swordBasicLevel,
+  swordGuardReduction,
+  swordPierce,
+  swordSlashBonus,
+  swordVulnerableChance,
+} from './game/content/sword'
+import type { SwordBranch } from './game/content/skillTree'
 import type { ContentIssue } from './game/content/validate'
 import {
   BELL_TOWER_MINUTES,
@@ -117,6 +125,8 @@ import {
   BURN_STATUS_DESC,
   SKILL_TREES,
   skillTreeNode,
+  SWORD_BRANCHES,
+  SWORD_TREE,
   TAVERN_DRINK_END,
   TAVERN_OPEN_END,
   TAVERN_OPEN_START,
@@ -830,8 +840,8 @@ function BattleView() {
     'sword',
     data.skills.sword.tier,
     mainHand,
-    enemy.defense,
-    (data.flags.book_sword_manual ? 1 : 0) + gearSum('melee'),
+    Math.max(0, enemy.defense - swordPierce(data)),
+    swordSlashBonus(data) + gearSum('melee'),
   )
   const battleItems = Object.entries(data.inventory).filter(([id, qty]) => {
     if (qty <= 0) return false
@@ -875,8 +885,20 @@ function BattleView() {
   const regenText = battle.enemyRegen
     ? `再生 ${battle.enemyRegen.stacks}`
     : ''
+  const enemyBleedText = battle.enemyBleed ? `流血 ×${battle.enemyBleed.stacks}` : ''
+  const enemyVulnerableText = battle.enemyVulnerable
+    ? `易损 ×${battle.enemyVulnerable.stacks}`
+    : ''
   const enemyStatus =
-    [burnText, regenText, battle.enemyGauge >= 100 ? '行动就绪' : ''].filter(Boolean).join(' · ') || '—'
+    [
+      burnText,
+      enemyBleedText,
+      enemyVulnerableText,
+      regenText,
+      battle.enemyGauge >= 100 ? '行动就绪' : '',
+    ]
+      .filter(Boolean)
+      .join(' · ') || '—'
   const playerStatusParts: string[] = []
   const buffText = combatBuffText(data)
   if (buffText) playerStatusParts.push(buffText)
@@ -3471,7 +3493,7 @@ function StatsModal() {
 
   const skillDesc: Partial<Record<SkillKey, string>> = {
     brawl: '徒手或持杖攻击伤害 +2 / 级。',
-    sword: '持剑攻击伤害 +2 / 级。',
+    sword: '影响剑术树的基础动作与进阶节点。',
     nature: '影响自然系法术。',
     divine: '影响神圣系法术。',
     alchemy: '炼药成功率 +15% / 级，精制率 +10% / 级。',
@@ -3480,20 +3502,20 @@ function StatsModal() {
 
   const skillBonus: Partial<Record<SkillKey, string>> = {
     brawl: `当前：+${data.skills.brawl.tier * 2}`,
-    sword: `当前：+${data.skills.sword.tier * 2}`,
+    sword: `剑击 +${swordSlashBonus(data)} · 破防 ${swordPierce(data)}`,
     alchemy: `当前：+${data.skills.alchemy.tier * 15}% · +${data.skills.alchemy.tier * 10}%`,
     cultivation: `当前：+${data.skills.cultivation.tier * 3}%`,
   }
 
   const skillTreeLink = (key: SkillKey) => {
     if (!['brawl', 'sword', 'nature', 'divine'].includes(key)) return null
-    if (key !== 'nature' && key !== 'divine') {
+    if (key === 'brawl') {
       return <span className="skill-tree-link disabled">未开放</span>
     }
     return (
       <button
-        className={`skill-tree-link ${key === 'divine' ? 'divine' : 'nature'}`}
-        onClick={() => openSkillTree(key)}
+        className="skill-tree-link"
+        onClick={() => openSkillTree(key as 'sword' | 'nature' | 'divine')}
       >
         技能树 →
       </button>
@@ -3609,6 +3631,15 @@ const TREE_PIXELS: Record<string, string[]> = {
   heal: ['000010000','000010000','000010000','011111110','011111110','000010000','000010000','000010000','000000000'],
   wind: ['000111100','001000010','000001100','000110000','001000000','000001000','001110000','010000000','011111100'],
   wind2: ['011100000','000010000','000110000','001000000','011111000','000001000','000110000','001000000','011100000'],
+  blade: ['000000010','000000100','000001000','000010000','000100000','001000000','010000000','000000000','000000000'],
+  slash: ['000000010','000000110','000001100','000011000','000110000','001100000','011000000','110000000','000000000'],
+  slash2: ['000000110','000001100','000011000','000110011','001100110','011001100','110011000','000110000','001100000'],
+  chop: ['000010000','000111000','000111000','000111000','000111000','000111000','001111100','011111110','000000000'],
+  armor: ['001111100','011111110','111000111','111000111','011000110','011101110','001110100','000111000','000010000'],
+  thrust: ['000000000','000000000','000000110','111111111','111111111','000000110','000000000','000000000','000000000'],
+  gap: ['111111110','000000000','111111110','000001110','000000000','111111110','000000000','111111110','111111110'],
+  guard: ['001111100','011111110','111111111','111111111','011111110','001111100','000111000','000010000','000000000'],
+  unknown: ['000000000','001111100','011000110','000000110','000001100','000011000','000011000','000000000','000011000'],
 }
 
 function TreePix({ name }: { name: string }) {
@@ -3630,6 +3661,339 @@ function TreePix({ name }: { name: string }) {
 }
 
 function SkillTreeScreen() {
+  const tab = useGame((s) => s.skillTreeTab)
+  return tab === 'sword' ? <SwordTreeScreen /> : <ElementTreeScreen />
+}
+
+const SWORD_ROMAN = ['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ']
+
+const SWORD_FIRST_NODE: Record<string, string> = {
+  common: 'swordStance',
+  knight: 'swordKnight1',
+  tribunal: 'swordTribunal1',
+  church: 'swordChurch1',
+  other: 'swordCleave',
+}
+
+function SwordTreeScreen() {
+  const data = useGame((s) => s.data)
+  const close = useGame((s) => s.closeSkillTree)
+  const learn = useGame((s) => s.learnTreeNode)
+  const progress = insightProgress(data, 'sword')
+  const learned = treeLearned(data, 'sword')
+  const [branch, setBranch] = useState<SwordBranch>('common')
+  const [selected, setSelected] = useState('swordStance')
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        close()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [close])
+
+  const branchMeta = SWORD_BRANCHES.find((item) => item.id === branch) ?? SWORD_BRANCHES[0]
+  const displayTree =
+    branch === 'common'
+      ? SWORD_TREE.filter((node) => node.branch === 'common')
+      : SWORD_TREE.filter((node) => node.branch === branch || node.id === 'swordStance')
+  const selectedNode = displayTree.find((node) => node.id === selected) ?? displayTree[0]
+  const level = swordBasicLevel(data)
+  const hasNode = (id: string) => {
+    const node = skillTreeNode('sword', id)
+    if (node?.kind === 'basic' || node?.kind === 'foundation') return true
+    return learned.includes(id)
+  }
+  const nodeState = (node: (typeof SWORD_TREE)[number]) =>
+    branchMeta.locked && node.id !== 'swordStance'
+      ? 'locked'
+      : treeNodeState(data, 'sword', node)
+  const state = nodeState(selectedNode)
+  const edgeClass = (next: 'learned' | 'available' | 'locked') =>
+    next === 'learned' ? 'learned' : next === 'available' ? 'available' : 'locked'
+
+  const byId = new Map(displayTree.map((node) => [node.id, node]))
+  const edges: Array<{ d: string; cls: string }> = []
+  if (branch === 'common') {
+    for (const id of ['swordSlash', 'swordChop', 'swordThrust', 'swordGuard']) {
+      const node = byId.get(id)
+      if (!node) continue
+      edges.push({
+        d: `M 93 220 H 145 V ${node.y} H 179`,
+        cls: edgeClass(nodeState(node)),
+      })
+    }
+    for (const id of ['swordCombo', 'swordBreaker', 'swordGap']) {
+      const node = byId.get(id)
+      if (!node) continue
+      edges.push({ d: `M 221 ${node.y} H 309`, cls: edgeClass(nodeState(node)) })
+    }
+  } else {
+    const first = byId.get(SWORD_FIRST_NODE[branch])
+    const second = displayTree.find((node) => node.branch === branch && node !== first)
+    if (first) {
+      edges.push({
+        d: `M 93 220 H ${first.x - 21}`,
+        cls: edgeClass(nodeState(first)),
+      })
+      if (second) {
+        edges.push({
+          d: `M ${first.x + 21} 220 H ${second.x - 21}`,
+          cls: edgeClass(nodeState(second)),
+        })
+      }
+    }
+  }
+
+  const isBasic = selectedNode.kind === 'basic'
+  const typeLabel =
+    selectedNode.kind === 'foundation'
+      ? '根基'
+      : isBasic
+        ? '基础动作'
+        : '进阶'
+  const stateLabel =
+    state === 'learned' ? '已掌握' : state === 'available' ? '可解锁' : '未解锁'
+  const effectText = isBasic
+    ? selectedNode.levels?.[level - 1] ?? selectedNode.effect
+    : selectedNode.effect
+
+  let action: JSX.Element | null = null
+  if (isBasic || selectedNode.kind === 'foundation') {
+    action = (
+      <span className="muted">
+        {isBasic ? '随剑术等级自动提升，不消耗理解点' : '自动'}
+      </span>
+    )
+  } else if (branchMeta.locked) {
+    action = <span className="muted">师承未开放</span>
+  } else if (state === 'learned') {
+    action = <span className="muted">已掌握</span>
+  } else if (state === 'locked') {
+    if (selectedNode.tierReq !== undefined && data.skills.sword.tier < selectedNode.tierReq) {
+      action = (
+        <span className="lack">
+          需要剑术·{tierName('sword', selectedNode.tierReq)}
+        </span>
+      )
+    } else {
+      const missing = selectedNode.reqs.find((id) => !hasNode(id))
+      action = (
+        <span className="lack">
+          需解锁：{skillTreeNode('sword', missing ?? '')?.name ?? '前置节点'}
+        </span>
+      )
+    }
+  } else if (progress.left >= selectedNode.cost) {
+    action = (
+      <button className="mini-btn" onClick={() => learn('sword', selectedNode.id)}>
+        消耗 {selectedNode.cost} 理解点
+      </button>
+    )
+  } else {
+    action = (
+      <span className="lack">理解点不足（缺 {selectedNode.cost - progress.left} 点）</span>
+    )
+  }
+
+  return (
+    <div className="skill-screen sword" role="dialog" aria-modal="true" aria-label="技能树 · 剑术">
+      <header className="skill-screen-topbar">
+        <button
+          type="button"
+          className="skill-screen-back"
+          onClick={close}
+          aria-label="返回属性面板"
+        >
+          ← 返回
+        </button>
+        <div className="skill-screen-title">
+          技能树 <b>· 剑术</b>
+        </div>
+        <div className="skill-screen-points">
+          理解点 <b>{progress.left}</b> / {progress.earned}
+        </div>
+      </header>
+
+      <div className="skill-screen-scroll">
+        <div className="skill-screen-content">
+          <div className="skill-tree-meta">
+            <span>
+              剑术 <b>{tierName('sword', data.skills.sword.tier)}</b>
+            </span>
+            <span>
+              理解点 <b className="gold">{progress.left}</b> / 已获得 {progress.earned} · 已用{' '}
+              {progress.spent}
+            </span>
+            <span>
+              当前分支 <b>{branchMeta.name}</b>
+            </span>
+          </div>
+
+          <div className="skill-tree-point-row">
+            <div className="skill-tree-point-top">
+              <span>
+                {progress.next === null
+                  ? '已获得全部理解点'
+                  : `距下一点 ${progress.remaining} 经验`}
+              </span>
+              <span>{progress.next === null ? '' : `${progress.prev} / ${progress.next}`}</span>
+            </div>
+            <div className="skill-tree-point-bar">
+              <div
+                className="skill-tree-point-fill"
+                style={{ width: `${progress.percent}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="skill-element-switch sword-branches">
+            <span className="skill-element-label">流派</span>
+            {SWORD_BRANCHES.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`${branch === item.id ? 'on' : ''} ${item.id} ${
+                  item.locked ? 'locked' : ''
+                }`}
+                aria-pressed={branch === item.id}
+                onClick={() => {
+                  setBranch(item.id)
+                  setSelected(SWORD_FIRST_NODE[item.id])
+                }}
+              >
+                {item.name}
+                {item.locked ? ' · 锁' : ''}
+              </button>
+            ))}
+          </div>
+
+          {branchMeta.locked && (
+            <div className="skill-tree-lock-banner">
+              <b>{branchMeta.name}</b>：师承未开放，{branchMeta.lockedText}这里只放占位节点。
+            </div>
+          )}
+
+          <div className="skill-tree-viewport">
+            <div className="skill-tree-canvas sword">
+              <svg className="skill-tree-edges" width={560} height={440}>
+                {edges.map((edge) => (
+                  <path key={edge.d} d={edge.d} className={`skill-tree-edge ${edge.cls}`} />
+                ))}
+              </svg>
+              {displayTree.map((node) => {
+                const st = nodeState(node)
+                const isSelected = selected === node.id
+                const basic = node.kind === 'basic'
+                let sub = ''
+                if (st === 'available' && node.cost > 0) {
+                  sub = `${node.cost} 点`
+                } else if (st === 'locked') {
+                  if (branchMeta.locked && node.id !== 'swordStance') {
+                    sub = '师承未开放'
+                  } else if (
+                    node.tierReq !== undefined &&
+                    data.skills.sword.tier < node.tierReq
+                  ) {
+                    sub = `需 剑术${tierName('sword', node.tierReq)}`
+                  } else {
+                    const missing = node.reqs.find((id) => !hasNode(id))
+                    if (missing) {
+                      sub = `需解锁 ${skillTreeNode('sword', missing)?.name ?? '前置'}`
+                    }
+                  }
+                }
+                return (
+                  <button
+                    key={node.id}
+                    type="button"
+                    className={`skill-tree-node${isSelected ? ' sel' : ''}`}
+                    style={{ left: `${node.x}px`, top: `${node.y - node.size / 2}px` }}
+                    onClick={() => setSelected(node.id)}
+                  >
+                    <span
+                      className={`skill-tree-box ${node.kind} sw-${node.branch} ${st}`}
+                      style={{ width: `${node.size}px`, height: `${node.size}px` }}
+                    >
+                      <TreePix name={node.icon} />
+                      {st === 'learned' && <i className="skill-tree-check">✓</i>}
+                    </span>
+                    <span className="skill-tree-label">
+                      {node.name}
+                      {basic && <span className="skill-tree-level">{SWORD_ROMAN[level - 1]}</span>}
+                      {sub && <span className="skill-tree-sub">{sub}</span>}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className={`skill-tree-detail sw-${selectedNode.branch}`}>
+            <div className="skill-tree-detail-head">
+              <span className="skill-tree-detail-name">
+                {selectedNode.name}
+                {isBasic && ` ${SWORD_ROMAN[level - 1]}`}
+              </span>
+              <span className="skill-tree-detail-type">
+                {typeLabel} · {branchMeta.name}
+              </span>
+              <span className="skill-tree-detail-state">{stateLabel}</span>
+            </div>
+            <div className="skill-tree-effect">{effectText}</div>
+            {isBasic && selectedNode.levels && (
+              <div className="skill-tree-levels">
+                {selectedNode.levels.map((text, index) => (
+                  <div
+                    key={text}
+                    className={`skill-tree-level-row${index === level - 1 ? ' cur' : ''}`}
+                  >
+                    <span className="r">{SWORD_ROMAN[index]}</span>
+                    <span className="t">{tierName('sword', index)}</span>
+                    <span className="e">{text}</span>
+                    {index === level - 1 && <span className="m">当前</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="skill-tree-req">
+              <span>条件：</span>
+              {selectedNode.tierReq !== undefined && (
+                <span
+                  className={data.skills.sword.tier >= selectedNode.tierReq ? 'ok' : 'lack'}
+                >
+                  {data.skills.sword.tier >= selectedNode.tierReq ? '✓' : '✗'} 剑术·
+                  {tierName('sword', selectedNode.tierReq)}
+                </span>
+              )}
+              {selectedNode.reqs.map((id) => (
+                <span key={id} className={hasNode(id) ? 'ok' : 'lack'}>
+                  {hasNode(id) ? '✓' : '✗'} {skillTreeNode('sword', id)?.name ?? id}
+                </span>
+              ))}
+            </div>
+            <div className="skill-tree-action">{action}</div>
+          </div>
+
+          <p className="skill-tree-note">
+            斩 / 劈 / 刺 / 格是持剑就会的基础动作，随剑术等级自动分五级。连斩 / 破甲 /
+            穿隙需要剑术娴熟与 1 理解点。三方流派本版只做占位。
+          </p>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function ElementTreeScreen() {
   const data = useGame((s) => s.data)
   const close = useGame((s) => s.closeSkillTree)
   const learn = useGame((s) => s.learnTreeNode)
