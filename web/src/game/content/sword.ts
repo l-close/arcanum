@@ -70,8 +70,3 @@ export function swordGuardReduction(data: GameData): {
     spell: level >= 4 ? 1 : 0,
   }
 }
-
-/** 劈的破防把敌方防御压到多低。 */
-export function swordEffectiveDefense(data: GameData, defense: number): number {
-  return Math.max(0, defense - swordPierce(data))
-}

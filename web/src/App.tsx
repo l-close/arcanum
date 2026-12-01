@@ -3953,7 +3953,7 @@ function SwordTreeScreen() {
               <div className="skill-tree-levels">
                 {selectedNode.levels.map((text, index) => (
                   <div
-                    key={text}
+                    key={index}
                     className={`skill-tree-level-row${index === level - 1 ? ' cur' : ''}`}
                   >
                     <span className="r">{SWORD_ROMAN[index]}</span>
@@ -3966,14 +3966,19 @@ function SwordTreeScreen() {
             )}
             <div className="skill-tree-req">
               <span>条件：</span>
-              {selectedNode.tierReq !== undefined && (
-                <span
-                  className={data.skills.sword.tier >= selectedNode.tierReq ? 'ok' : 'lack'}
-                >
-                  {data.skills.sword.tier >= selectedNode.tierReq ? '✓' : '✗'} 剑术·
-                  {tierName('sword', selectedNode.tierReq)}
-                </span>
-              )}
+              {selectedNode.tierReq !== undefined &&
+                (state === 'learned' && data.skills.sword.tier < selectedNode.tierReq ? (
+                  <span className="muted">剑术低于门槛，节点仍生效</span>
+                ) : (
+                  <span
+                    className={
+                      data.skills.sword.tier >= selectedNode.tierReq ? 'ok' : 'lack'
+                    }
+                  >
+                    {data.skills.sword.tier >= selectedNode.tierReq ? '✓' : '✗'} 剑术·
+                    {tierName('sword', selectedNode.tierReq)}
+                  </span>
+                ))}
               {selectedNode.reqs.map((id) => (
                 <span key={id} className={hasNode(id) ? 'ok' : 'lack'}>
                   {hasNode(id) ? '✓' : '✗'} {skillTreeNode('sword', id)?.name ?? id}

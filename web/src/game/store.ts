@@ -1496,7 +1496,7 @@ function applySwordOnHit(data: GameData, b: BattleState, enemyName: string): voi
     const next = Math.min(VULNERABLE_MAX_STACKS, current + 1)
     if (next > current) {
       b.enemyVulnerable = { stacks: next }
-      battleLog(b, `${enemyName}露出破绽（易损 ${next} 层）。`)
+      battleLog(b, `${enemyName}出现易损（${next} 层）。`)
     }
   }
   if (swordNodeActive(data, 'swordCleave') && Math.random() < SWORD_CLEAVE_CHANCE) {
