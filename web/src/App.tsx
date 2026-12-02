@@ -3708,6 +3708,9 @@ function SwordTreeScreen() {
   }, [close])
 
   const branchMeta = SWORD_BRANCHES.find((item) => item.id === branch) ?? SWORD_BRANCHES[0]
+  const branchLabel = branchMeta.style
+    ? `${branchMeta.name} · ${branchMeta.style}`
+    : branchMeta.name
   const displayTree =
     branch === 'common'
       ? SWORD_TREE.filter((node) => node.branch === 'common')
@@ -3841,7 +3844,7 @@ function SwordTreeScreen() {
               {progress.spent}
             </span>
             <span>
-              当前分支 <b>{branchMeta.name}</b>
+              当前分支 <b>{branchLabel}</b>
             </span>
           </div>
 
@@ -3885,7 +3888,7 @@ function SwordTreeScreen() {
 
           {branchMeta.locked && (
             <div className="skill-tree-lock-banner">
-              <b>{branchMeta.name}</b>：师承未开放，{branchMeta.lockedText}这里只放占位节点。
+              <b>{branchLabel}</b>：师承未开放，{branchMeta.lockedText}这里只放占位节点。
             </div>
           )}
 

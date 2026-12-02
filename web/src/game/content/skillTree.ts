@@ -209,23 +209,28 @@ export const SWORD_BRANCHES: Array<{
   name: string
   locked: boolean
   lockedText: string
+  /** 流派名（暂定，仅作展示）。 */
+  style?: string
 }> = [
   { id: 'common', name: '通用', locked: false, lockedText: '' },
   {
     id: 'knight',
     name: '骑士团',
+    style: '守势',
     locked: true,
     lockedText: '需要高阶剑术课或骑士团训练。',
   },
   {
     id: 'tribunal',
     name: '审判庭',
+    style: '断罪',
     locked: true,
     lockedText: '需要审判庭见习或许可。',
   },
   {
     id: 'church',
     name: '教会',
+    style: '迅捷',
     locked: true,
     lockedText: '需要教堂服务或修女训练。',
   },

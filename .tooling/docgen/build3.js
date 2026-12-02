@@ -627,7 +627,7 @@ function designChildren() {
   c.push(...cover(
     "游戏设计文档",
     "项目代号 arcanum · v2.33.7 · 2026-12-02",
-    "说明：本文档记录游戏机制、数值、UI 与开发计划。世界观设定见《世界观设定_整理版.docx》，逐版本变更见《变更记录.docx》。"
+    "说明：本文档记录游戏机制、数值、UI 与开发计划。世界观设定见《世界观设定_整理版.docx》，逐版本变更见《变更记录.docx》，现实流派参考见《流派参考.docx》。"
   ));
   c.push(...tocPage());
 
@@ -1893,12 +1893,106 @@ function changelogChildren() {
   return c;
 }
 
+function referenceChildren() {
+  const c = [];
+  c.push(...cover(
+    "流派参考",
+    "现实剑术传统整理 · 2026-12-02",
+    "说明：本文档整理现实中的剑术传统，仅作设计参考，不约束现有流派的设计。"
+  ));
+  c.push(...tocPage());
+
+  c.push(h1("一、欧洲"));
+  c.push(p("以下按地域与时代排列，只记录各传统的核心结构与标志性做法，不作招式大全。", { size: SMALL, color: "666666" }));
+
+  c.push(h2("德意志 · 列支敦瑙（14 世纪）"));
+  c.push(bullet("核心：Vor / Nach / Indes，先手、后手，以及两者之间的瞬间。"));
+  c.push(bullet("关键概念：强剑位（Stark）与弱剑位（Schwach）、交剑后的缠压（binden / winden）。"));
+  c.push(bullet("标志：五斩，即怒斩、曲斩、横斩、斜斩、顶斩。"));
+  c.push(bullet("可映射：先手与后手、交剑后的压制。"));
+
+  c.push(h2("意大利 · 菲奥雷（15 世纪）"));
+  c.push(bullet("核心：守势（posta）→ 破解（remedy）→ 变招（scholar）→ 反破解（counter）。"));
+  c.push(bullet("距离：misura，分远身（gioco largo）与近身（gioco stretto）。"));
+  c.push(bullet("武器：单手剑、双手剑、着甲半剑、匕首、长杆。"));
+  c.push(bullet("可映射：守中带攻、距离切换。"));
+
+  c.push(h2("博洛尼亚学派（16 世纪）"));
+  c.push(bullet("单剑、剑盾、侧剑，重守势与节奏，体系化程度高。"));
+  c.push(bullet("适合作为「学院式」剑术的底本。"));
+
+  c.push(h2("西班牙 · 真实之技（17 世纪）"));
+  c.push(bullet("用圆与直线解释步法与剑路，强调理性与几何。"));
+  c.push(bullet("核心仍是距离与角度，不是花招。"));
+  c.push(bullet("可映射：站位与角度、慢节奏的算计。"));
+
+  c.push(h2("英格兰 · 乔治·西尔弗（1599）"));
+  c.push(bullet("四要素：判断、距离、时机、位置。"));
+  c.push(bullet("明确反对意大利刺剑，主张刀剑与盾。"));
+  c.push(bullet("可映射：最朴素的一套判断框架。"));
+
+  c.push(h2("法兰西 · 小剑（17–18 世纪）"));
+  c.push(bullet("以刺为主，重时机、距离、剑身对抗（opposition）。"));
+  c.push(bullet("现代击剑的直接源头。"));
+  c.push(bullet("可映射：一击、先手、精准。"));
+
+  c.push(h2("德意志后期 · 迈耶（1570）"));
+  c.push(bullet("长剑、军刀、刺剑、匕首、长杆都收，体系最全。"));
+  c.push(bullet("可映射：多武器流派。"));
+
+  c.push(h2("波兰 / 匈牙利军刀（17 世纪）"));
+  c.push(bullet("以劈砍为主，骑兵传统，讲究连续斩与换向。"));
+  c.push(bullet("可映射：连斩类、节奏压迫。"));
+
+  c.push(h1("二、日本"));
+  c.push(h2("一刀流"));
+  c.push(bullet("核心：切落，一刀断胜负；强调先之先与间合（距离）。"));
+  c.push(bullet("可映射：一击、先手。"));
+  c.push(h2("柳生新阴流"));
+  c.push(bullet("强调间合与无刀取，防守反击色彩重。"));
+  c.push(bullet("可映射：守势、反击。"));
+  c.push(h2("示现流"));
+  c.push(bullet("萨摩藩，主张第一击就决出胜负，训练极重。"));
+  c.push(bullet("可映射：高风险高回报的先手。"));
+
+  c.push(h1("三、中国"));
+  c.push(bullet("剑术多存于套路，实战对抗记录少。"));
+  c.push(bullet("明代《纪效新书》《单刀法选》是少见的实用刀剑记载。"));
+  c.push(bullet("现代武当、峨眉等门派多为后世建构，不宜直接当历史流派用。"));
+
+  c.push(h1("四、共性与映射"));
+  c.push(p("几乎所有真实流派都在回答同样四个问题：", { size: SMALL, color: "666666" }));
+  c.push(table([
+    ["问题", "含义", "游戏里的对应"],
+    ["距离", "进多深", "行动条节奏、先手"],
+    ["节奏", "谁先动", "先手 / 后手 / 反击"],
+    ["攻防取舍", "守中带攻还是先守后攻", "伤害与减伤的配比"],
+    ["一击", "这个流派最标志性的一下", "流派的核心节点"],
+  ], [16, 44, 40]));
+  c.push(p("映射到现有流派位（仅供参考，不约束设计）：", { size: SMALL, color: "666666" }));
+  c.push(table([
+    ["流派", "可参考", "教义"],
+    ["骑士团 · 守势", "菲奥雷守势 + 西尔弗四要素", "先守后攻，等对方进距离"],
+    ["审判庭 · 断罪", "德意志交剑压制 + 西班牙算计", "破防、压制、处决"],
+    ["教会 · 迅捷", "法兰西小剑", "先手、距离、一击"],
+    ["非三方流派", "博洛尼亚 / 军刀 / 一刀流", "待定"],
+  ], [24, 42, 34]));
+
+  c.push(h1("五、说明"));
+  c.push(bullet("本文档仅为设计参考，不构成对现有流派、节点或数值的约束。"));
+  c.push(bullet("译名与细节可能与原文有出入；需要精确到某一式时再单独查证。"));
+  c.push(bullet("三方流派的教义保持开放，等真正设计时再定。"));
+  return c;
+}
+
 const root = path.resolve(__dirname, "..", "..");
 const worldOut = path.join(root, "世界观设定_整理版.docx");
 const designOut = path.join(root, "游戏设计文档.docx");
 const changelogOut = path.join(root, "变更记录.docx");
+const referenceOut = path.join(root, "流派参考.docx");
 
 finish(worldChildren(), worldOut)
   .then(() => finish(designChildren(), designOut))
   .then(() => finish(changelogChildren(), changelogOut))
+  .then(() => finish(referenceChildren(), referenceOut))
   .catch((e) => { console.error(e); process.exit(1); });
