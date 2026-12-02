@@ -233,6 +233,25 @@ export type BattleCasting = {
   manaDrained: number
 }
 
+export type BattleStatusId =
+  | 'burn'
+  | 'bleed'
+  | 'poison'
+  | 'regen'
+  | 'haste'
+  | 'vulnerable'
+
+export type BattleStatus = {
+  /** 层数。 */
+  stacks: number
+  /** 剩余 tick；缺省表示不按时间衰减。 */
+  ticksLeft?: number
+  /** 加速类状态的百分比。 */
+  pct?: number
+}
+
+export type BattleStatusMap = Partial<Record<BattleStatusId, BattleStatus>>
+
 export type BattleState = {
   kind: 'spar' | 'wild'
   enemyId: string
@@ -248,23 +267,14 @@ export type BattleState = {
   submenu: BattleSubmenu
   result: string
   usedSkills: SkillKey[]
-  enemyBurn?: { stacks: number } | null
-  /** 敌人身上的流血层数。 */
-  enemyBleed?: { stacks: number } | null
-  /** 敌人身上的易损层数：受到剑击伤害 +层数。 */
-  enemyVulnerable?: { stacks: number } | null
+  /** 玩家身上的战斗状态。 */
+  playerStatuses?: BattleStatusMap
+  /** 敌人身上的战斗状态。 */
+  enemyStatuses?: BattleStatusMap
   /** 本场剑击次数，用于连斩。 */
   swordHits?: number
   /** 燃刃附魔：只对施法时的那把冷兵器生效。 */
   weaponEnchant?: { spellId: string; weaponId: string; ticksLeft: number } | null
-  /** 玩家身上的持续状态，只在战斗内存在。 */
-  playerPoison?: { stacks: number; ticksLeft: number } | null
-  playerBleed?: { stacks: number } | null
-  playerRegen?: { stacks: number } | null
-  /** 疾风等自身加速增益。 */
-  playerHaste?: { pct: number; ticksLeft: number } | null
-  /** 敌人身上的再生层数。 */
-  enemyRegen?: { stacks: number } | null
   /** 是否已经完成过形态转换。 */
   transformed?: boolean
   /** 是否由讨伐追踪进入的战斗。 */

@@ -1,6 +1,9 @@
 import { create } from 'zustand'
 import type {
   BattleState,
+  BattleStatus,
+  BattleStatusId,
+  BattleStatusMap,
   BattleSubmenu,
   ChangmingRole,
   CombatBuffKey,
@@ -346,6 +349,133 @@ import {
   swordVulnerableChance,
 } from './content/sword'
 
+export type BattleSide = 'player' | 'enemy'
+
+export function getStatus(
+  b: BattleState,
+  side: BattleSide,
+  id: BattleStatusId,
+): BattleStatus | null {
+  const map = side === 'player' ? b.playerStatuses : b.enemyStatuses
+  const status = map?.[id]
+  if (!status || status.stacks <= 0) return null
+  return status
+}
+
+export function statusStacks(b: BattleState, side: BattleSide, id: BattleStatusId): number {
+  return getStatus(b, side, id)?.stacks ?? 0
+}
+
+export function setStatus(
+  b: BattleState,
+  side: BattleSide,
+  id: BattleStatusId,
+  status: BattleStatus | null,
+): void {
+  const source = side === 'player' ? b.playerStatuses : b.enemyStatuses
+  const next: BattleStatusMap = { ...(source ?? {}) }
+  if (!status || status.stacks <= 0) delete next[id]
+  else next[id] = status
+  if (side === 'player') b.playerStatuses = next
+  else b.enemyStatuses = next
+}
+
+/** 叠加层数并返回新的层数。 */
+export function addStatusStacks(
+  b: BattleState,
+  side: BattleSide,
+  id: BattleStatusId,
+  amount: number,
+  max: number,
+): number {
+  const existing = getStatus(b, side, id)
+  const next = Math.min(max, (existing?.stacks ?? 0) + amount)
+  setStatus(b, side, id, { ...(existing ?? { stacks: 0 }), stacks: next })
+  return next
+}
+
+/** 减少层数并返回剩余层数。 */
+export function reduceStatusStacks(
+  b: BattleState,
+  side: BattleSide,
+  id: BattleStatusId,
+  amount: number,
+): number {
+  const existing = getStatus(b, side, id)
+  if (!existing) return 0
+  const next = Math.max(0, existing.stacks - amount)
+  setStatus(b, side, id, next > 0 ? { ...existing, stacks: next } : null)
+  return next
+}
+
+/** 复制状态表，避免结算时改到原始战斗对象。 */
+export function cloneStatusMap(map?: BattleStatusMap): BattleStatusMap | undefined {
+  if (!map) return undefined
+  const out: BattleStatusMap = {}
+  for (const [id, status] of Object.entries(map)) {
+    if (status) out[id as BattleStatusId] = { ...status }
+  }
+  return out
+}
+
+/** 旧存档迁移：把分散的状态字段收进统一状态表。 */
+export function normalizeBattleStatuses(state: BattleState): BattleState {
+  const legacy = state as BattleState & {
+    enemyBurn?: { stacks: number } | null
+    enemyBleed?: { stacks: number } | null
+    enemyVulnerable?: { stacks: number } | null
+    enemyRegen?: { stacks: number } | null
+    playerPoison?: { stacks: number; ticksLeft: number } | null
+    playerBleed?: { stacks: number } | null
+    playerRegen?: { stacks: number } | null
+    playerHaste?: { pct: number; ticksLeft: number } | null
+  }
+  const player: BattleStatusMap = { ...(state.playerStatuses ?? {}) }
+  const enemy: BattleStatusMap = { ...(state.enemyStatuses ?? {}) }
+  if (legacy.playerPoison && legacy.playerPoison.stacks > 0) {
+    player.poison = {
+      stacks: legacy.playerPoison.stacks,
+      ticksLeft: legacy.playerPoison.ticksLeft,
+    }
+  }
+  if (legacy.playerBleed && legacy.playerBleed.stacks > 0) {
+    player.bleed = { stacks: legacy.playerBleed.stacks }
+  }
+  if (legacy.playerRegen && legacy.playerRegen.stacks > 0) {
+    player.regen = { stacks: legacy.playerRegen.stacks }
+  }
+  if (legacy.playerHaste && legacy.playerHaste.ticksLeft > 0) {
+    player.haste = {
+      stacks: 1,
+      pct: legacy.playerHaste.pct,
+      ticksLeft: legacy.playerHaste.ticksLeft,
+    }
+  }
+  if (legacy.enemyBurn && legacy.enemyBurn.stacks > 0) {
+    enemy.burn = { stacks: legacy.enemyBurn.stacks }
+  }
+  if (legacy.enemyBleed && legacy.enemyBleed.stacks > 0) {
+    enemy.bleed = { stacks: legacy.enemyBleed.stacks }
+  }
+  if (legacy.enemyVulnerable && legacy.enemyVulnerable.stacks > 0) {
+    enemy.vulnerable = { stacks: legacy.enemyVulnerable.stacks }
+  }
+  if (legacy.enemyRegen && legacy.enemyRegen.stacks > 0) {
+    enemy.regen = { stacks: legacy.enemyRegen.stacks }
+  }
+  delete legacy.enemyBurn
+  delete legacy.enemyBleed
+  delete legacy.enemyVulnerable
+  delete legacy.enemyRegen
+  delete legacy.playerPoison
+  delete legacy.playerBleed
+  delete legacy.playerRegen
+  delete legacy.playerHaste
+  state.playerStatuses = player
+  state.enemyStatuses = enemy
+  return state
+}
+
 function makeSkills(): Record<SkillKey, Skill> {
   return {
     physique: { tier: 0, exp: 0 },
@@ -537,9 +667,7 @@ export function addSpellMastery(data: GameData, spellId: string, amount: number)
 }
 
 function applyBurn(battle: BattleState, amount: number): number {
-  const stacks = Math.min(BURN_MAX_STACKS, (battle.enemyBurn?.stacks ?? 0) + amount)
-  battle.enemyBurn = { stacks }
-  return stacks
+  return addStatusStacks(battle, 'enemy', 'burn', amount, BURN_MAX_STACKS)
 }
 
 export function freshData(): GameData {
@@ -1431,10 +1559,7 @@ function checkEnemyDefeat(b: BattleState): 'alive' | 'transform' | 'victory' {
       b.enemyId = next.id
       b.enemyHp = next.hp
       b.enemyGauge = 0
-      b.enemyBurn = null
-      b.enemyBleed = null
-      b.enemyVulnerable = null
-      b.enemyRegen = next.regen ? { stacks: next.regen.initial } : null
+      b.enemyStatuses = next.regen ? { regen: { stacks: next.regen.initial } } : {}
       battleLog(b, next.intro)
       return 'transform'
     }
@@ -1452,33 +1577,39 @@ function applyOnHitStatuses(b: BattleState): void {
   const enemy = ENEMIES[b.enemyId]
   if (!enemy) return
   if (enemy.poisonChance && Math.random() < enemy.poisonChance) {
-    const next = Math.min(POISON_MAX_STACKS, (b.playerPoison?.stacks ?? 0) + 1)
+    const next = Math.min(
+      POISON_MAX_STACKS,
+      statusStacks(b, 'player', 'poison') + 1,
+    )
     if (next >= POISON_MAX_STACKS) {
       const dmg = POISON_MAX_STACKS * POISON_DAMAGE_PER_STACK
       b.playerHp = Math.max(0, b.playerHp - dmg)
-      b.playerPoison = null
+      setStatus(b, 'player', 'poison', null)
       battleLog(b, `中毒叠满，立刻发作。 -${dmg}（中毒）`)
       if (checkPlayerDefeat(b)) return
     } else {
-      b.playerPoison = { stacks: next, ticksLeft: POISON_TICKS }
+      setStatus(b, 'player', 'poison', { stacks: next, ticksLeft: POISON_TICKS })
       battleLog(b, `你中毒了（${next} 层）。`)
     }
   }
   if (enemy.bleedChance && Math.random() < enemy.bleedChance) {
-    const next = Math.min(BLEED_MAX_STACKS, (b.playerBleed?.stacks ?? 0) + 1)
-    b.playerBleed = { stacks: next }
+    const next = addStatusStacks(b, 'player', 'bleed', 1, BLEED_MAX_STACKS)
     battleLog(b, `你开始流血（${next} 层）。`)
   }
 }
 
 /** 每 tick 推进中毒计时；返回玩家是否因此倒下。 */
 function tickPlayerPoison(b: BattleState): boolean {
-  if (!b.playerPoison) return false
-  b.playerPoison.ticksLeft -= 1
-  if (b.playerPoison.ticksLeft > 0) return false
-  const dmg = b.playerPoison.stacks * POISON_DAMAGE_PER_STACK
+  const poison = getStatus(b, 'player', 'poison')
+  if (!poison) return false
+  const nextTicks = (poison.ticksLeft ?? 0) - 1
+  if (nextTicks > 0) {
+    setStatus(b, 'player', 'poison', { ...poison, ticksLeft: nextTicks })
+    return false
+  }
+  const dmg = poison.stacks * POISON_DAMAGE_PER_STACK
   b.playerHp = Math.max(0, b.playerHp - dmg)
-  b.playerPoison = null
+  setStatus(b, 'player', 'poison', null)
   battleLog(b, `毒性发作。 -${dmg}（中毒）`)
   return checkPlayerDefeat(b)
 }
@@ -1492,18 +1623,22 @@ function swordEquipped(data: GameData): boolean {
 /** 剑击命中后的刺 / 割裂效果。 */
 function applySwordOnHit(data: GameData, b: BattleState, enemyName: string): void {
   if (Math.random() < swordVulnerableChance(data)) {
-    const current = b.enemyVulnerable?.stacks ?? 0
-    const next = Math.min(VULNERABLE_MAX_STACKS, current + 1)
+    const current = statusStacks(b, 'enemy', 'vulnerable')
+    const next = addStatusStacks(b, 'enemy', 'vulnerable', 1, VULNERABLE_MAX_STACKS)
     if (next > current) {
-      b.enemyVulnerable = { stacks: next }
       battleLog(b, `${enemyName}出现易损（${next} 层）。`)
     }
   }
   if (swordNodeActive(data, 'swordCleave') && Math.random() < SWORD_CLEAVE_CHANCE) {
-    const current = b.enemyBleed?.stacks ?? 0
-    const next = Math.min(BLEED_MAX_STACKS, current + SWORD_CLEAVE_STACKS)
+    const current = statusStacks(b, 'enemy', 'bleed')
+    const next = addStatusStacks(
+      b,
+      'enemy',
+      'bleed',
+      SWORD_CLEAVE_STACKS,
+      BLEED_MAX_STACKS,
+    )
     if (next > current) {
-      b.enemyBleed = { stacks: next }
       battleLog(b, `${enemyName}开始流血（${next} 层）。`)
     }
   }
@@ -1511,22 +1646,25 @@ function applySwordOnHit(data: GameData, b: BattleState, enemyName: string): voi
 
 /** 玩家行动结束后：先流血，再再生。返回是否倒下。 */
 function settlePlayerAfterAction(b: BattleState, hpMax: number): boolean {
-  if (b.playerBleed && b.playerBleed.stacks > 0) {
-    const dmg = b.playerBleed.stacks * 2
+  const bleed = getStatus(b, 'player', 'bleed')
+  if (bleed && bleed.stacks > 0) {
+    const dmg = bleed.stacks * 2
     b.playerHp = Math.max(0, b.playerHp - dmg)
-    const nextStacks = Math.floor((b.playerBleed.stacks * 2) / 3)
     battleLog(b, `流血发作。 -${dmg}（流血）`)
-    b.playerBleed = nextStacks > 0 ? { stacks: nextStacks } : null
+    setStatus(b, 'player', 'bleed', {
+      ...bleed,
+      stacks: Math.floor((bleed.stacks * 2) / 3),
+    })
     if (checkPlayerDefeat(b)) return true
   }
-  if (b.playerRegen && b.playerRegen.stacks > 0) {
-    const heal = b.playerRegen.stacks * REGEN_HEAL_PER_STACK
+  const regen = getStatus(b, 'player', 'regen')
+  if (regen && regen.stacks > 0) {
+    const heal = regen.stacks * REGEN_HEAL_PER_STACK
     const next = Math.min(hpMax, b.playerHp + heal)
     const actual = next - b.playerHp
     b.playerHp = next
-    b.playerRegen.stacks -= 1
     if (actual > 0) battleLog(b, `再生恢复 ${actual} 点生命。`)
-    if (b.playerRegen.stacks <= 0) b.playerRegen = null
+    setStatus(b, 'player', 'regen', { ...regen, stacks: regen.stacks - 1 })
   }
   return false
 }
@@ -1535,31 +1673,34 @@ function settlePlayerAfterAction(b: BattleState, hpMax: number): boolean {
 function settleEnemyAfterAction(b: BattleState): void {
   const enemy = ENEMIES[b.enemyId]
   if (!enemy) return
-  if (b.enemyBleed && b.enemyBleed.stacks > 0) {
-    const dmg = b.enemyBleed.stacks * 2
+  const bleed = getStatus(b, 'enemy', 'bleed')
+  if (bleed && bleed.stacks > 0) {
+    const dmg = bleed.stacks * 2
     b.enemyHp = Math.max(0, b.enemyHp - dmg)
-    const nextStacks = Math.floor((b.enemyBleed.stacks * 2) / 3)
     battleLog(b, `${enemy.name}流血。 -${dmg}（流血）`)
-    b.enemyBleed = nextStacks > 0 ? { stacks: nextStacks } : null
+    setStatus(b, 'enemy', 'bleed', {
+      ...bleed,
+      stacks: Math.floor((bleed.stacks * 2) / 3),
+    })
     if (b.enemyHp <= 0) return
   }
-  if (!b.enemyRegen || b.enemyRegen.stacks <= 0) return
-  const heal = b.enemyRegen.stacks * REGEN_HEAL_PER_STACK
+  const regen = getStatus(b, 'enemy', 'regen')
+  if (!regen || regen.stacks <= 0) return
+  const heal = regen.stacks * REGEN_HEAL_PER_STACK
   const next = Math.min(enemy.hp, b.enemyHp + heal)
   const actual = next - b.enemyHp
   b.enemyHp = next
   if (actual > 0) battleLog(b, `${enemy.name}的再生恢复 ${actual} 点生命。`)
   if (!enemy.regen?.persistent) {
-    b.enemyRegen.stacks -= 1
-    if (b.enemyRegen.stacks <= 0) b.enemyRegen = null
+    setStatus(b, 'enemy', 'regen', { ...regen, stacks: regen.stacks - 1 })
   }
 }
 
 function grantPlayerRegen(b: BattleState, amount: number): number {
-  const next = Math.min(REGEN_MAX_STACKS, (b.playerRegen?.stacks ?? 0) + amount)
-  const gained = next - (b.playerRegen?.stacks ?? 0)
-  b.playerRegen = { stacks: next }
-  return gained
+  const current = statusStacks(b, 'player', 'regen')
+  const next = Math.min(REGEN_MAX_STACKS, current + amount)
+  setStatus(b, 'player', 'regen', { stacks: next })
+  return next - current
 }
 
 function resetReliefDay(d: GameData): void {
@@ -2669,16 +2810,20 @@ export const useGame = create<Store>((set, get) => {
         ...battle,
         log: [...battle.log],
         casting: battle.casting ? { ...battle.casting } : null,
-        playerHaste: battle.playerHaste ? { ...battle.playerHaste } : null,
+        playerStatuses: cloneStatusMap(battle.playerStatuses),
+        enemyStatuses: cloneStatusMap(battle.enemyStatuses),
       }
       b.elapsedTicks += 1
-      const hasteActive = !!b.playerHaste && b.playerHaste.ticksLeft > 0
-      const hastePct = b.playerHaste?.pct ?? 0
-      if (b.playerHaste) {
-        b.playerHaste.ticksLeft -= 1
-        if (b.playerHaste.ticksLeft <= 0) {
-          b.playerHaste = null
+      const haste = getStatus(b, 'player', 'haste')
+      const hasteActive = !!haste && (haste.ticksLeft ?? 0) > 0
+      const hastePct = haste?.pct ?? 0
+      if (haste) {
+        const nextTicks = (haste.ticksLeft ?? 0) - 1
+        if (nextTicks <= 0) {
+          setStatus(b, 'player', 'haste', null)
           battleLog(b, '疾风消散。')
+        } else {
+          setStatus(b, 'player', 'haste', { ...haste, ticksLeft: nextTicks })
         }
       }
       let nextData = data
@@ -2700,10 +2845,11 @@ export const useGame = create<Store>((set, get) => {
         b.enemyGauge = Math.min(100, b.enemyGauge + enemy.speed * (pressure ? 0.9 : 1))
       }
 
-      if (b.enemyBurn && b.enemyBurn.stacks > 0) {
+      const burn = getStatus(b, 'enemy', 'burn')
+      if (burn && burn.stacks > 0) {
         if (b.elapsedTicks % 10 === 0) {
-          const bonus = hasNatureNode(nextData, 'combustion') ? b.enemyBurn.stacks : 0
-          const burnDmg = b.enemyBurn.stacks + bonus
+          const bonus = hasNatureNode(nextData, 'combustion') ? burn.stacks : 0
+          const burnDmg = burn.stacks + bonus
           b.enemyHp = Math.max(0, b.enemyHp - burnDmg)
           battleLog(b, `烧伤造成 ${burnDmg} 点伤害。 -${burnDmg}`)
           const burnOutcome = checkEnemyDefeat(b)
@@ -2711,8 +2857,8 @@ export const useGame = create<Store>((set, get) => {
             set({ battle: b, data: nextData })
             return
           }
-          b.enemyBurn.stacks = Math.floor((b.enemyBurn.stacks * 2) / 3)
-          if (b.enemyBurn.stacks <= 0) b.enemyBurn = null
+          const nextStacks = Math.floor((burn.stacks * 2) / 3)
+          setStatus(b, 'enemy', 'burn', { ...burn, stacks: nextStacks })
         }
       }
 
@@ -2776,7 +2922,11 @@ export const useGame = create<Store>((set, get) => {
               b.usedSkills = [...b.usedSkills, 'nature']
             }
             const ticks = spellHasteTicks(nextData, spell.id, spell.haste.ticks)
-            b.playerHaste = { pct: spell.haste.pct, ticksLeft: ticks }
+            setStatus(b, 'player', 'haste', {
+              stacks: 1,
+              pct: spell.haste.pct,
+              ticksLeft: ticks,
+            })
             b.actions += 1
             b.playerGauge = spellHasteInstant(nextData, spell.id)
             b.casting = null
@@ -2842,7 +2992,7 @@ export const useGame = create<Store>((set, get) => {
                 spellMasteryDamageBonus(nextData, spell.id),
             )
             const dmg = randInt(min, max)
-            const burnBefore = b.enemyBurn?.stacks ?? 0
+            const burnBefore = statusStacks(b, 'enemy', 'burn')
             const masteryExtra =
               spell.id === 'fireball' && spellMasteryLevel(nextData, 'fireball') >= 3
                 ? burnBefore
@@ -2969,10 +3119,13 @@ export const useGame = create<Store>((set, get) => {
         ) {
           swordConditional += SWORD_GAP_BONUS
         }
-        if (swordNodeActive(data, 'swordExploit') && (battle.enemyBleed?.stacks ?? 0) > 0) {
+        if (
+          swordNodeActive(data, 'swordExploit') &&
+          statusStacks(battle, 'enemy', 'bleed') > 0
+        ) {
           swordConditional += SWORD_EXPLOIT_BONUS
         }
-        swordConditional += battle.enemyVulnerable?.stacks ?? 0
+        swordConditional += statusStacks(battle, 'enemy', 'vulnerable')
       }
       const dmg = randInt(min, max) + sharp + edge + swordConditional
       const next = structuredClone(data)
@@ -3050,7 +3203,8 @@ export const useGame = create<Store>((set, get) => {
         set({ message: '生命已满。' })
         return
       }
-      if (spell.haste && battle.playerHaste && battle.playerHaste.ticksLeft > 0) {
+      const hasteStatus = getStatus(battle, 'player', 'haste')
+      if (spell.haste && hasteStatus && (hasteStatus.ticksLeft ?? 0) > 0) {
         set({ message: '疾风仍在生效。' })
         return
       }
@@ -3108,15 +3262,15 @@ export const useGame = create<Store>((set, get) => {
       const regenGain = def.effect?.regen ?? 0
       if (!healHp && !healMana && !healMood && !poisonCure && !bleedCure && !regenGain) return
       const hpMax = maxHp(data.skills.physique.tier)
-      if (poisonCure > 0 && !battle.playerPoison) {
+      if (poisonCure > 0 && statusStacks(battle, 'player', 'poison') <= 0) {
         set({ message: '你现在没有中毒。' })
         return
       }
-      if (bleedCure > 0 && !battle.playerBleed) {
+      if (bleedCure > 0 && statusStacks(battle, 'player', 'bleed') <= 0) {
         set({ message: '你现在没有流血。' })
         return
       }
-      if (regenGain > 0 && (battle.playerRegen?.stacks ?? 0) >= REGEN_MAX_STACKS) {
+      if (regenGain > 0 && statusStacks(battle, 'player', 'regen') >= REGEN_MAX_STACKS) {
         set({ message: '再生层数已经到上限了。' })
         return
       }
@@ -3137,14 +3291,8 @@ export const useGame = create<Store>((set, get) => {
       const b: BattleState = { ...battle, log: [...battle.log] }
       if (healHp) b.playerHp = clamp(b.playerHp + healHp, 0, hpMax)
       if (healMana) next.mana = clamp(next.mana + healMana, 0, 100)
-      if (poisonCure > 0 && b.playerPoison) {
-        b.playerPoison.stacks -= poisonCure
-        if (b.playerPoison.stacks <= 0) b.playerPoison = null
-      }
-      if (bleedCure > 0 && b.playerBleed) {
-        b.playerBleed.stacks -= bleedCure
-        if (b.playerBleed.stacks <= 0) b.playerBleed = null
-      }
+      if (poisonCure > 0) reduceStatusStacks(b, 'player', 'poison', poisonCure)
+      if (bleedCure > 0) reduceStatusStacks(b, 'player', 'bleed', bleedCure)
       let gainedRegen = 0
       if (regenGain > 0) gainedRegen = grantPlayerRegen(b, regenGain)
       b.actions += 1
@@ -6197,7 +6345,9 @@ export const useGame = create<Store>((set, get) => {
         return
       }
       const nextData = normalizeData(s.data)
-      const battle = s.battle?.state ?? null
+      const battle = s.battle?.state
+        ? normalizeBattleStatuses(s.battle.state)
+        : null
       set({
         screen: 'game',
         player: s.player,

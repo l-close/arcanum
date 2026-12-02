@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  getStatus,
   healAmount,
   insightProgress,
   SPELL_MASTERY_REQ,
@@ -813,11 +814,12 @@ function BattleView() {
       : spell.heal || spell.haste
         ? true
         : hasMedium
+  const battleHaste = getStatus(battle, 'player', 'haste')
   const spellCanCast = (spell: NonNullable<(typeof battleSpells)[number]>) =>
     spellWeaponOk(spell) &&
     data.mana >= spellManaCost(data, spell) &&
     !(spell.heal && battle.playerHp >= hpMax) &&
-    !(spell.haste && battle.playerHaste && battle.playerHaste.ticksLeft > 0)
+    !(spell.haste && battleHaste && (battleHaste.ticksLeft ?? 0) > 0)
   const spellRange = (spell: NonNullable<(typeof battleSpells)[number]>) =>
     spell.enchant || spell.heal || spell.haste
       ? null
@@ -864,7 +866,7 @@ function BattleView() {
       ? '尚未学会法术'
       : battleSpells.some((spell) => spellCanCast(spell))
         ? '选择一个法术'
-        : battle.playerHaste
+        : battleHaste
           ? '疾风生效中'
           : '当前无法施放'
   const phaseLabel =
@@ -881,14 +883,18 @@ function BattleView() {
                 ? '战斗结束'
                 : '练习结束'
               : '行动条充能中'
-  const burnText = battle.enemyBurn ? `烧伤 ×${battle.enemyBurn.stacks}` : ''
-  const regenText = battle.enemyRegen
-    ? `再生 ${battle.enemyRegen.stacks}`
-    : ''
-  const enemyBleedText = battle.enemyBleed ? `流血 ×${battle.enemyBleed.stacks}` : ''
-  const enemyVulnerableText = battle.enemyVulnerable
-    ? `易损 ×${battle.enemyVulnerable.stacks}`
-    : ''
+  const enemyBurn = getStatus(battle, 'enemy', 'burn')
+  const enemyRegen = getStatus(battle, 'enemy', 'regen')
+  const enemyBleed = getStatus(battle, 'enemy', 'bleed')
+  const enemyVulnerable = getStatus(battle, 'enemy', 'vulnerable')
+  const playerPoison = getStatus(battle, 'player', 'poison')
+  const playerBleed = getStatus(battle, 'player', 'bleed')
+  const playerRegen = getStatus(battle, 'player', 'regen')
+  const playerHaste = getStatus(battle, 'player', 'haste')
+  const burnText = enemyBurn ? `烧伤 ×${enemyBurn.stacks}` : ''
+  const regenText = enemyRegen ? `再生 ${enemyRegen.stacks}` : ''
+  const enemyBleedText = enemyBleed ? `流血 ×${enemyBleed.stacks}` : ''
+  const enemyVulnerableText = enemyVulnerable ? `易损 ×${enemyVulnerable.stacks}` : ''
   const enemyStatus =
     [
       burnText,
@@ -902,21 +908,21 @@ function BattleView() {
   const playerStatusParts: string[] = []
   const buffText = combatBuffText(data)
   if (buffText) playerStatusParts.push(buffText)
-  if (battle.playerPoison) {
+  if (playerPoison) {
     playerStatusParts.push(
-      `中毒 ${battle.playerPoison.stacks} 层（${Math.max(
+      `中毒 ${playerPoison.stacks} 层（${Math.max(
         1,
-        Math.ceil(battle.playerPoison.ticksLeft / 10),
+        Math.ceil((playerPoison.ticksLeft ?? 0) / 10),
       )} 秒）`,
     )
   }
-  if (battle.playerBleed) playerStatusParts.push(`流血 ${battle.playerBleed.stacks} 层`)
-  if (battle.playerRegen) playerStatusParts.push(`再生 ${battle.playerRegen.stacks} 层`)
-  if (battle.playerHaste) {
+  if (playerBleed) playerStatusParts.push(`流血 ${playerBleed.stacks} 层`)
+  if (playerRegen) playerStatusParts.push(`再生 ${playerRegen.stacks} 层`)
+  if (playerHaste) {
     playerStatusParts.push(
-      `疾风 行动条 +${Math.round(battle.playerHaste.pct * 100)}%（${Math.max(
+      `疾风 行动条 +${Math.round((playerHaste.pct ?? 0) * 100)}%（${Math.max(
         1,
-        Math.ceil(battle.playerHaste.ticksLeft / 10),
+        Math.ceil((playerHaste.ticksLeft ?? 0) / 10),
       )} 秒）`,
     )
   }
@@ -1111,9 +1117,10 @@ function BattleView() {
             const hasteTicks = spell.haste
               ? spellHasteTicks(data, spell.id, spell.haste.ticks)
               : 0
-            const reason = spell.haste && battle.playerHaste && battle.playerHaste.ticksLeft > 0
-              ? `疾风生效中（${Math.ceil(battle.playerHaste.ticksLeft / 10)} 秒）`
-              : spell.heal && battle.playerHp >= hpMax
+            const reason =
+              spell.haste && battleHaste && (battleHaste.ticksLeft ?? 0) > 0
+                ? `疾风生效中（${Math.ceil((battleHaste.ticksLeft ?? 0) / 10)} 秒）`
+                : spell.heal && battle.playerHp >= hpMax
                 ? '生命已满'
                 : !spellWeaponOk(spell)
                   ? spell.enchant
